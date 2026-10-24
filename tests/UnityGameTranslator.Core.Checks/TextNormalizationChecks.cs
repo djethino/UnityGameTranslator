@@ -227,6 +227,10 @@ namespace UnityGameTranslator.Core.Checks
             check(TextNormalization.IsNaturalIdentity("<b>100%</b>"),
                 "and so is one of nothing but markup and digits", "the tags are stripped before the question is asked");
 
+            check(!TextNormalization.IsNaturalIdentity("<[!v*0] Speed x[!v*1]\nOverload>[!v*2]"),
+                "but a sheet's `<` and, lines later, `>` are signs, not a tag hiding the words between them",
+                "read as one tag, the words were stripped and the sheet judged to hold none: nothing would be asked for it");
+
             check(!TextNormalization.IsNaturalIdentity("Level [!v*0]"),
                 "one word is enough to make it a sentence",
                 "otherwise a real line would be dropped for carrying a number");

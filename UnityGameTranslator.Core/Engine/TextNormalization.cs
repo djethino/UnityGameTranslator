@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
+using UnityGameTranslator.Common;
 
 namespace UnityGameTranslator.Core
 {
@@ -69,7 +70,7 @@ namespace UnityGameTranslator.Core
                 // Rich-text tag: <color=#...>, </color>, <b>, <size=..>…
                 if (c == '<')
                 {
-                    int close = text.IndexOf('>', i + 1);
+                    int close = Markup.TagEnd(text, i);
                     if (close > i && close - i <= 64)
                     {
                         char next = text[i + 1];
@@ -344,9 +345,10 @@ namespace UnityGameTranslator.Core
                     int end = normalizedText.IndexOf(']', i);
                     if (end > i) { i = end; continue; }
                 }
+                // a tag as the socle reads one (Markup.TagEnd): `<12` and, lines later, `>60` are signs, not markup
                 if (c == '<')
                 {
-                    int end = normalizedText.IndexOf('>', i);
+                    int end = Markup.TagEnd(normalizedText, i);
                     if (end > i) { i = end; continue; }
                 }
                 stripped.Append(c);

@@ -51,7 +51,9 @@ namespace UnityGameTranslator.Core
             try
             {
                 dataPath = Application.dataPath;
-                gameFolderPath = Path.GetDirectoryName(dataPath);
+                // Not the parent of dataPath: on macOS that is the .app bundle (GamePaths).
+                gameFolderPath = Engine.GamePaths.GameFolder(dataPath);
+                TranslatorCore.LogInfo($"[GameDetector] Game folder: {Sanitize.Path(gameFolderPath)} (Application.dataPath: {Sanitize.Path(dataPath)})");
             }
             catch (Exception e)
             {
@@ -192,7 +194,7 @@ namespace UnityGameTranslator.Core
                 if (string.IsNullOrEmpty(steamappsFolder) || !Directory.Exists(steamappsFolder))
                     return null;
 
-                TranslatorCore.LogInfo($"[GameDetector] Scanning appmanifest files in: {steamappsFolder}");
+                TranslatorCore.LogInfo($"[GameDetector] Scanning appmanifest files in: {Sanitize.Path(steamappsFolder)}");
 
                 // Scan appmanifest_*.acf files
                 string[] manifestFiles;

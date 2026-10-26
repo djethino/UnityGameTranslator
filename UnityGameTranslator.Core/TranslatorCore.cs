@@ -2178,7 +2178,7 @@ namespace UnityGameTranslator.Core
             // The game's own fonts extracted by an earlier launch, behind the replacements of legacy
             // text (GameFontFiles, issue #33).
             shownAtStart.AddRange(GameFontFiles.Prepare(fontsFolder));
-            GameFontFiles.Locate(UnityEngine.Application.dataPath, UnityEngine.Application.unityVersion);
+            GameFontFiles.Locate(Engine.GamePaths.DataFolder(UnityEngine.Application.dataPath), UnityEngine.Application.unityVersion);
             FontFolderRedirect.Install(fontsFolder, shownAtStart, DerivedFonts.Pool);
 
             CachePath = Path.Combine(ModFolder, "translations.json");

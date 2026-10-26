@@ -128,7 +128,7 @@ namespace UnityGameTranslator.Core
 
         private static string DetectAntiCheat()
         {
-            string root = Path.GetDirectoryName(Application.dataPath);
+            string root = Engine.GamePaths.GameFolder(Application.dataPath);
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
                 return null;
 

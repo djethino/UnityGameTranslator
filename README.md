@@ -155,12 +155,14 @@ The full set of measures, and who sees each, is published at `/docs`.
 Download it from the
 [UnityGameTranslator Manager releases](https://github.com/djethino/unitygametranslator-manager/releases/latest):
 the `.zip` for Windows (run `UnityGameTranslatorManager.exe`), the `.AppImage` for Linux, SteamOS
-and Bazzite (allow it to run as a program, then open it). Pick your game in the list and press
+and Bazzite (allow it to run as a program, then open it), the `.tar.gz` for macOS (`osx-arm64` for
+Apple Silicon, `osx-x64` for Intel). Pick your game in the list and press
 **Install**: the mod loader and the matching build of this mod are set up for you.
 It never replaces a mod loader that is already there, and it refuses games that ship an anti-cheat.
 
-On Linux it also does the part a mod loader needs there — see [Linux and SteamOS](#linux-and-steamos).
-On macOS, or if you want to control every file, follow the manual steps below.
+On Linux and macOS it also does the part a mod loader needs there — see
+[Linux and SteamOS](#linux-and-steamos) and [macOS](#macos). If you want to control every file,
+follow the manual steps below.
 
 ### Manual installation
 
@@ -175,6 +177,9 @@ On macOS, or if you want to control every file, follow the manual steps below.
 **How to identify your game type:**
 - `GameAssembly.dll` (Windows) or `GameAssembly.so` (Linux) in game folder → **IL2CPP**
 - `<Game>_Data/Managed/Assembly-CSharp.dll` → **Mono**
+- macOS: `<Game>.app/Contents/Frameworks/GameAssembly.dylib` → **IL2CPP**,
+  `<Game>.app/Contents/Resources/Data/Managed/` → **Mono**. The mod loader goes in the folder that
+  holds `<Game>.app`, not inside it.
 
 > **Cross-platform:** The mod's DLLs are .NET assemblies that work on Windows, macOS, and Linux.
 
@@ -208,6 +213,24 @@ Bottles), add `WINEDLLOVERRIDES` as an environment variable in the game's settin
 the mod has a way of its own, bind a button to Shift + F10 in the game's controller settings in
 Steam — a back button works well, since games do not see them: set the button to Shift, then add
 F10 as an extra command with the gear icon. The on-screen keyboard (Steam + X) has no F keys.
+
+### macOS
+
+As on Linux, a mod loader does not start by itself, and Steam on macOS opens a game in a way that
+drops the setting the loader needs. UnityGameTranslator Manager sets this up for you; by hand, it is
+one Steam launch option, with the **full path** of the loader's script (Steam on macOS does not
+accept a relative one):
+
+| Mod loader | Launch option |
+|---|---|
+| BepInEx | `"<game folder>/run_bepinex.sh" %command%` (make it executable first) |
+| MelonLoader | `"<game folder>/melonloader-launch.sh" %command%` |
+
+Known limits: MelonLoader 0.7.3 stops on macOS IL2CPP games before loading any mod (a MelonLoader
+issue). Tested on an Intel Mac; Apple Silicon Macs and Windows games through CrossOver or Whisky
+should work but are untested — feedback is welcome. For a Windows game in a bottle, install the
+Windows build of the mod loader and set `winhttp` (BepInEx) or `version` (MelonLoader) to
+"native, builtin" in the bottle's Wine configuration, under Libraries.
 
 ### First Launch
 

@@ -42,12 +42,11 @@ namespace UnityGameTranslator.Core
         /// lock: the worker writes to them).
         ///
         /// 🔴 **The regexes are kept from one build to the next**, keyed by the pattern they match
-        /// (the key alone decides the regex; the translation only fills it). A compiled regex pays
-        /// its compilation the first time it RUNS — and that first run was the main thread's next
-        /// miss. Rebuilding every one of them on each new pattern translation froze the game for
-        /// about a second per answer, with 300 patterns (seen 2026-09-26). So an old regex is
-        /// reused, and a new one is run once HERE, on whichever thread builds — the worker, in the
-        /// case that matters — before the main thread can see it.
+        /// (the key alone decides the regex; the translation only fills it): a new pattern translation
+        /// builds one regex, not all of them. They were compiled once — a compiled regex pays its
+        /// compilation at its first run, which froze the game a second per answer with 300 patterns
+        /// (2026-09-26), then 27 s at start with 7 031 (2026-10-26); interpreted, they cost nothing
+        /// to build and less to miss (measured, see below).
         ///
         /// 🔴 **And the misses are forgotten**: a new pattern is the one event that can make a text
         /// match that did not. Kept, a text met before its pattern arrived went on missing it and
@@ -68,12 +67,12 @@ namespace UnityGameTranslator.Core
 
                     if (!kept.TryGetValue(kv.Key, out var built) && !_regexes.TryGetValue(kv.Key, out built))
                     {
-                        var regex = NumberPatterns.BuildPatternRegex(kv.Key, out var slots, compiled: true);
+                        // INTERPRETED: measured on a file of 117 889 lines and 7 031 patterns (2026-10-26), compiled
+                        // ones took 26.9 s to build — the game froze on a white screen at start — and a miss cost
+                        // 3.0 ms against 1.9 ms interpreted (each pattern is anchored and fails at once); built
+                        // interpreted, 0.09 s. Nothing left to compile, so no first run to pay on the main thread.
+                        var regex = NumberPatterns.BuildPatternRegex(kv.Key, out var slots);
                         built = new KeyValuePair<Regex, List<int>>(regex, slots);
-                        // Run on a text it MATCHES — the key with a number in each slot. A text too
-                        // short to match stops before the matching code, which would then still be
-                        // compiled on the main thread.
-                        regex?.IsMatch(NumberPatterns.PlaceholderIndexPattern.Replace(kv.Key, "0"));
                     }
                     kept[kv.Key] = built;
                     if (built.Key == null) continue;

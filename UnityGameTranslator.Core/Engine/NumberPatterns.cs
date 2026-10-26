@@ -39,7 +39,7 @@ namespace UnityGameTranslator.Core
         /// placeholderIndices[i]. Works on original keys AND on translated values (which
         /// may reorder the placeholders). Returns null if the pattern has no placeholders.
         /// </summary>
-        internal static Regex BuildPatternRegex(string patternText, out List<int> placeholderIndices, bool compiled = false)
+        internal static Regex BuildPatternRegex(string patternText, out List<int> placeholderIndices)
         {
             placeholderIndices = new List<int>();
             if (string.IsNullOrEmpty(patternText)) return null;
@@ -63,7 +63,8 @@ namespace UnityGameTranslator.Core
                     pattern = pattern.Substring(0, idx) + @"(-?\d+(?:[.,]\d+)?%?)"
                         + pattern.Substring(idx + placeholder.Length);
                 }
-                return new Regex("^" + pattern + "$", compiled ? RegexOptions.Compiled : RegexOptions.None);
+                // interpreted: built by the thousand at load (PatternIndex), where compiling froze a game 27 s
+                return new Regex("^" + pattern + "$", RegexOptions.None);
             }
         }
 

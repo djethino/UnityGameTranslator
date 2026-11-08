@@ -1050,6 +1050,10 @@ namespace UnityGameTranslator.Core
                 }
 
                 List<Texture2D> textures = new List<Texture2D>();
+                // Debug-only check that the first atlas is not blank, taken from pixels this thread still holds — the
+                // textures are made non-readable as soon as they are uploaded, and reading one afterwards always threw
+                // (17 « Could not sample texture » lines per session, every session, 2026-11-08).
+                string atlasSample = null;
 
                 if (fontInfo.ReadyAlpha != null && fontInfo.ReadyAlpha.Count > 0)
                 {
@@ -1073,6 +1077,7 @@ namespace UnityGameTranslator.Core
                             TextureUtils.SetPixels32Safe(atlasTex, colors);
                         }
                         atlasTex.Apply();
+                        if (ai == 0 && TranslatorCore.DebugMode) atlasSample = NonWhiteSample(ready.Alpha, 1);
                         // TMP only samples the GPU copy at render time: the CPU mirror goes.
                         ApplyNonReadableSafe(atlasTex);
                         textures.Add(atlasTex);
@@ -1124,6 +1129,9 @@ namespace UnityGameTranslator.Core
                         }
                         // For SDF fonts, the distance field is in RGB; TMP expects it in Alpha.
                         ConvertSdfTextureForTMP(atlasTex);
+                        // still readable here: the debug check reads it now (the whole atlas copied — debug only)
+                        if (ai == 0 && TranslatorCore.DebugMode)
+                            atlasSample = NonWhiteSample(TextureUtils.GetRawTextureDataSafe(atlasTex), TextureUtils.GetBytesPerPixel(atlasTex.format));
                         // Release the CPU-side mirror — TMP only samples the GPU copy at
                         // render time. For user-provided RGBA32 fonts this saves ~1 GB of
                         // process RAM per 16384² atlas.
@@ -1152,41 +1160,7 @@ namespace UnityGameTranslator.Core
 
                 TranslatorCore.LogInfo($"[CustomFontLoader] Loaded {textures.Count} atlas texture(s) for {fontName}, first {textures[0].width}x{textures[0].height}, format: {textures[0].format}");
 
-                // Diagnostic-only atlas content check. GetRawTextureDataSafe copies the ENTIRE
-                // atlas (up to ~1 GB for a 16384² ARGB32 CJK atlas) just to inspect 100 pixels,
-                // and the result is never used beyond this log line — so gate it on debug mode.
-                // On some textures the raw-data read NREs, which is what produced the noisy
-                // "Could not sample texture" warning on every font load.
-                if (TranslatorCore.DebugMode)
-                {
-                    var texture = textures[0];
-                    try
-                    {
-                        byte[] rawSample = TextureUtils.GetRawTextureDataSafe(texture);
-                        int bpp = TextureUtils.GetBytesPerPixel(texture.format);
-                        int pixelCount = rawSample.Length / bpp;
-                        int sampleSize = Math.Min(100, pixelCount);
-                        int nonWhiteCount = 0;
-                        for (int pi = 0; pi < sampleSize; pi++)
-                        {
-                            int idx = pi * bpp;
-                            if (idx + bpp > rawSample.Length) break;
-                            bool isWhite = true;
-                            for (int b = 0; b < bpp && b < 4; b++)
-                            {
-                                if (rawSample[idx + b] < 252) { isWhite = false; break; }
-                            }
-                            if (!isWhite) nonWhiteCount++;
-                        }
-                        TranslatorCore.LogInfo($"[CustomFontLoader] Texture sample: {nonWhiteCount}/{sampleSize} non-white pixels");
-                    }
-                    catch (Exception ex)
-                    {
-                        // This block only runs in debug mode: the line is said at the level its
-                        // reader already chose, never hidden below it.
-                        TranslatorCore.LogInfo($"[CustomFontLoader] Could not sample texture: {ex.GetType().Name}: {ex.Message}");
-                    }
-                }
+                if (atlasSample != null) TranslatorCore.LogInfo($"[CustomFontLoader] Texture sample: {atlasSample}");
 
                 // Initialize type references if needed
                 if (!_typesInitialized)
@@ -3715,6 +3689,21 @@ namespace UnityGameTranslator.Core
         /// shaving the mirror without affecting render output. Wrapped in try/catch since
         /// a destroyed texture (Object.Destroy already called) throws on Apply.
         /// </summary>
+        /// <summary>How many of an atlas's first 100 pixels are not white (a blank atlas draws nothing): said for the
+        /// debug log, from the bytes in hand. A runtime that gives no raw bytes (some IL2CPP builds) is said so.</summary>
+        private static string NonWhiteSample(byte[] raw, int bpp)
+        {
+            if (raw == null || raw.Length == 0 || bpp <= 0) return "no raw bytes on this runtime";
+            int sampleSize = Math.Min(100, raw.Length / bpp), nonWhite = 0;
+            for (int pi = 0; pi < sampleSize; pi++)
+            {
+                int idx = pi * bpp;
+                for (int b = 0; b < bpp && b < 4; b++)
+                    if (raw[idx + b] < 252) { nonWhite++; break; }
+            }
+            return $"{nonWhite}/{sampleSize} non-white pixels";
+        }
+
         private static void ApplyNonReadableSafe(Texture2D texture)
         {
             if (texture == null) return;

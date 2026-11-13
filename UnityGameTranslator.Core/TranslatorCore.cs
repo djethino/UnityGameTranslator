@@ -3915,6 +3915,8 @@ namespace UnityGameTranslator.Core
         /// <summary>Counted against the ancestor, never trusted — TranslationStore.Recount.</summary>
         public static void RecalculateLocalChanges()
         {
+            // Whoever recounts has just changed the content, or is about to write it (PrepareSave).
+            ContentChanged();
             Store.Recount(TranslationCache);
         }
 
@@ -4018,6 +4020,23 @@ namespace UnityGameTranslator.Core
         /// IMPORTANT: Must match PHP Translation::computeHash() exactly.
         /// </summary>
         public static string ComputeContentHash()
+        {
+            // Kept until the content changes (Engine/KeptHash): the corner overlay asks for the
+            // sync verdict twice a second, and each answer walked every line.
+            var lines = TranslationCache;
+            return _contentHash.Of(lines, lines.Count, AncestorCache, FileUuid, HashTheContent);
+        }
+
+        private static readonly KeptHash _contentHash = new KeptHash();
+
+        /// <summary>
+        /// A line of the game's translation was added, edited or replaced in place. Said by every
+        /// door that does it, and by the recount every save makes, so a door that forgot is caught
+        /// up at its save at the latest.
+        /// </summary>
+        private static void ContentChanged() => _contentHash.Changed();
+
+        private static string HashTheContent()
         {
             try
             {
@@ -4295,6 +4314,7 @@ namespace UnityGameTranslator.Core
                 TranslationCache.Clear();
                 foreach (var kvp in merged)
                     TranslationCache[kvp.Key] = kvp.Value;
+                ContentChanged();
             }
         }
 
@@ -4358,6 +4378,7 @@ namespace UnityGameTranslator.Core
                 {
                     TranslationCache[key] = new TranslationEntry { Value = newValue, Tag = tag, Index = NextOrderIndex() };
                 }
+                ContentChanged();
             }
 
             // Reverse cache sync so the new value isn't detected as untranslated text. The GAME's:
@@ -4542,7 +4563,10 @@ namespace UnityGameTranslator.Core
                 // Proposing changes nothing until a human says so — the entry stays exactly where
                 // it is, and the worker is told to skip the cache rather than read it.
                 if (storeResult)
+                {
                     store.Remove(key);
+                    if (!isOwnUI) ContentChanged();
+                }
             }
 
             if (storeResult && key.Contains(PlaceholderPrefix))
@@ -4719,6 +4743,7 @@ namespace UnityGameTranslator.Core
                     Index = request.IsOwnUI ? request.PreviousIndex : (request.PreviousIndex ?? NextOrderIndex())
                 };
                 if (request.IsOwnUI) modUiCacheModified = true;
+                else ContentChanged();
             }
 
             if (!request.IsOwnUI && request.Key.Contains(PlaceholderPrefix))
@@ -6364,6 +6389,7 @@ namespace UnityGameTranslator.Core
                 else
                 {
                     cacheModified = true;
+                    ContentChanged();
                     if (firstGameLine) SettleTargetLanguageOnFirstLine();
 
                     // The running figure the screens show between two writes; the file recounts.

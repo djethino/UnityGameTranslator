@@ -60,6 +60,7 @@
     <Compile Include="../../UnityGameTranslator.Core/Engine/GamePaths.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/KerningUnits.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/Oscillation.cs" />
+    <Compile Include="../../UnityGameTranslator.Core/Engine/KeptHash.cs" />
     <!--
       The path matcher both exclusions and font rules read, cut out the same day. What a pattern
       means is a promise to whoever wrote it: an exclusion that quietly stops matching is text

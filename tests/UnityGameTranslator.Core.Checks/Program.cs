@@ -274,6 +274,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("Companion files (ancestors, images)", CompanionFilesChecks.Run);
             Section("Text traces kept in the mod folder", TextTracePruneChecks.Run);
             Section("Translation store (the moments of the file)", TranslationStoreChecks.Run);
+            Section("A file of the format 2 goes through the mod and comes out the same", Format2FileChecks.Run);
             Section("Failed lines (kept to be settled by hand)", FailureLedgerChecks.Run);
             Section("A server error blames the line, or the server", ServerErrorBlameChecks.Run);
             Section("Failed lines beside the file, across a launch", FailureStoreChecks.Run);

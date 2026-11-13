@@ -961,7 +961,7 @@ namespace UnityGameTranslator.Core
         /// when a line changes — <see cref="LineChangedForLinks"/> — never at a lookup.
         /// </summary>
         internal static readonly LinkIndex Links = new LinkIndex(
-            TextShaping.UnicodeInfo.UpperFirst, TextShaping.UnicodeInfo.LowerFirst, line => Adapter?.LogInfo(line));
+            Common.Casing.UpperFirst, Common.Casing.LowerFirst, line => Adapter?.LogInfo(line));
 
         /// <summary>
         /// A line of the game's translation was added, edited, replaced or removed: the sentences that read it

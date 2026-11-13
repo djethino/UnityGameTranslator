@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """Generate UnityGameTranslator.Core/TextShaping/CaseTables.g.cs from the Unicode Character Database.
 
-What a LINK needs of the case of a letter: the sentence « Pas assez de [!g*0] ! » writes a term in
-lower case where the term's own line is written with a capital (and the other way round), and the
-first letter of a text is all that changes (analyse/edition-glossaire-conception.md: measured, 9 to
-56 % of the links, never at the head of a sentence). The socle holds no case mapping on purpose —
-Unicode's is not the machine's culture, nor char.ToUpper of the game's runtime — so the mod brings its
-own, from the UCD, like every other Unicode fact it uses.
+What the mod's display rung « case » needs of the case of a WHOLE text: the game shows `BEDROOM` where
+its file writes `Bedroom`, and the translation is put in the case shown (Engine/DisplayMatch.Case.cs).
+The case of the FIRST letter — what a link asks for — is the socle's (Common.Casing, one definition for
+the three products); these two tables are the whole-text mappings it does not hold, from the same files,
+the same Unicode, the same unconditional mappings:
 
-  Titlecase   what the FIRST letter of a text becomes when it is written as a capital: Unicode's
-              titlecase (a digraph « ǆ » becomes « ǅ », not « Ǆ »), else its uppercase
-  Lowercase   what the first letter becomes when it is written as a small letter — and, letter by letter,
-              what a whole text becomes in small letters
+  Lowercase   what a whole text becomes in small letters, letter by letter (no final-sigma rule, which
+              depends on the neighbours)
   Uppercase   what a whole text becomes in capitals (« ß » gives « SS »)
 
 Both are the UNCONDITIONAL mappings only: UnicodeData.txt's simple ones, with SpecialCasing.txt's
@@ -95,11 +92,6 @@ def main():
         if up:
             upper[cp] = text_of(up)
 
-    # The first letter written as a capital: titlecase, else uppercase.
-    capital = {}
-    for cp in set(upper) | set(title):
-        capital[cp] = title.get(cp, upper.get(cp))
-    capital = {cp: v for cp, v in capital.items() if v != chr(cp)}
     lower = {cp: v for cp, v in lower.items() if v != chr(cp)}
     upper = {cp: v for cp, v in upper.items() if v != chr(cp)}
 
@@ -130,10 +122,7 @@ def main():
     w("    {")
     w('        public const string UnicodeVersion = "%s";' % VERSION)
     w("")
-    w("        // What the first letter of a text becomes when it is written as a capital (titlecase, else uppercase).")
-    emit(w, "Capital", capital)
-    w("")
-    w("        // What the first letter of a text becomes when it is written as a small letter.")
+    w("        // What a whole text is written in small letters with, letter by letter.")
     emit(w, "Small", lower)
     w("")
     w("        // What a whole text is written in capitals with: the full unconditional uppercase (a text in capitals).")
@@ -142,7 +131,7 @@ def main():
     w("}")
     with io.open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
-    print("wrote %s: %d capitals, %d small letters, %d uppercase" % (os.path.normpath(OUT), len(capital), len(lower), len(upper)))
+    print("wrote %s: %d small letters, %d uppercase" % (os.path.normpath(OUT), len(lower), len(upper)))
 
 
 if __name__ == "__main__":

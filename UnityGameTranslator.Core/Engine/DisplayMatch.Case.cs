@@ -113,7 +113,7 @@ namespace UnityGameTranslator.Core
                         if (IsCased(UnicodeInfo.CategoryOf(run, i)))
                         {
                             done = true;
-                            return run.Substring(0, i) + UnicodeInfo.UpperFirst(run.Substring(i));
+                            return run.Substring(0, i) + Common.Casing.UpperFirst(run.Substring(i));
                         }
                     return run;
                 });

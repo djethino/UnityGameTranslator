@@ -104,16 +104,8 @@ namespace UnityGameTranslator.Core.TextShaping
             return cp;
         }
 
-        /// <summary>
-        /// The text with its first letter written as a capital — Unicode's titlecase (« ǆ » becomes « ǅ »), else
-        /// its uppercase, the language-independent mapping only (CaseTables.g.cs, same Unicode as the rest).
-        /// A text whose first character has no capital, or is not a letter, is returned as it is: a script
-        /// with no case needs no special case. This is what a link's <c>case: upper-first</c> asks for.
-        /// </summary>
-        internal static string UpperFirst(string text) => MapFirst(text, CaseTables.CapitalKeys, CaseTables.CapitalValues);
-
-        /// <summary>The text with its first letter written as a small letter (a link's <c>case: lower-first</c>).</summary>
-        internal static string LowerFirst(string text) => MapFirst(text, CaseTables.SmallKeys, CaseTables.SmallValues);
+        // The case of the FIRST letter of a text is the socle's (Common.Casing): one definition for the mod, the
+        // Manager and the site. What follows is the case of a WHOLE text, which the socle does not hold.
 
         /// <summary>The whole text in capitals (full unconditional uppercase: « ß » gives « SS »). Language-independent, from the pinned Unicode.</summary>
         internal static string ToUpper(string text) => MapAll(text, CaseTables.UpperKeys, CaseTables.UpperValues);
@@ -139,16 +131,6 @@ namespace UnityGameTranslator.Core.TextShaping
                 i += length;
             }
             return built == null ? text : built.ToString();
-        }
-
-        private static string MapFirst(string text, int[] keys, string[] values)
-        {
-            if (string.IsNullOrEmpty(text)) return text;
-            int cp = CodePointAt(text, 0);
-            int length = cp > 0xFFFF ? 2 : 1;
-            int at = System.Array.BinarySearch(keys, cp);
-            if (at < 0) return text;
-            return values[at] + text.Substring(length);
         }
 
         private static int CodePointAt(string s, int i)

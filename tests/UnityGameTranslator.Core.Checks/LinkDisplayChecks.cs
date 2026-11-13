@@ -19,9 +19,9 @@ namespace UnityGameTranslator.Core.Checks
     /// </summary>
     internal static class LinkDisplayChecks
     {
-        // The caller's two case functions. The test's own: the library holds none.
-        private static string Upper(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
-        private static string Lower(string s) => s.Length == 0 ? s : char.ToLowerInvariant(s[0]) + s.Substring(1);
+        // The case of the first letter: the socle's, as the mod hands it to the index.
+        private static string Upper(string s) => Casing.UpperFirst(s);
+        private static string Lower(string s) => Casing.LowerFirst(s);
 
         public static void Run(Action<bool, string, string> check)
         {

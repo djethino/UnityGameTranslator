@@ -103,7 +103,7 @@ namespace UnityGameTranslator.Core
 
             if (translation == null)
             {
-                var look = TextGate.Lookup(source, false, _host.GameStore, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern);
+                var look = TextGate.Lookup(source, false, _host.GameStore, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern, _host.GameDisplay);
                 if (look.Outcome != GateOutcome.Hit) return null;
                 translation = look.Value;
             }

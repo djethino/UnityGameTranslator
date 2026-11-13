@@ -245,6 +245,7 @@
     <Compile Include="../../UnityGameTranslator.Core/Engine/LineSet.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/LineHashing.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/LinkIndex.cs" />
+    <Compile Include="../../UnityGameTranslator.Core/Engine/DisplayMatch*.cs" />
     <Compile Include="../../UnityGameTranslator.Core/TranslationMerger.cs" />
     <!--
       Same family, same reason: the fork's ancestor clean-up and the backups' image list were both

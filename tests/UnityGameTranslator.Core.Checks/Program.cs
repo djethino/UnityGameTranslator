@@ -277,6 +277,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("A file of the format 2 goes through the mod and comes out the same", Format2FileChecks.Run);
             Section("What a sentence that cites a term shows", LinkDisplayChecks.Run);
             Section("The first letter of a text, as a capital or a small letter", CaseFirstChecks.Run);
+            Section("The ways a game shows a line the file writes otherwise", DisplayMatchChecks.Run);
             Section("Failed lines (kept to be settled by hand)", FailureLedgerChecks.Run);
             Section("A server error blames the line, or the server", ServerErrorBlameChecks.Run);
             Section("Failed lines beside the file, across a launch", FailureStoreChecks.Run);

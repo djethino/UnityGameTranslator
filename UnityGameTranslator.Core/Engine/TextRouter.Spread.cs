@@ -137,7 +137,7 @@ namespace UnityGameTranslator.Core
             state.SpreadIndex = index;
             if (spread.Ours) return true;
 
-            var look = TextGate.Lookup(spread.Held, false, _host.GameStore, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern);
+            var look = TextGate.Lookup(spread.Held, false, _host.GameStore, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern, _host.GameDisplay);
             if (look.Outcome == GateOutcome.Hit && !string.IsNullOrEmpty(look.Value) && look.Value != spread.Held)
             {
                 string line = SpreadLine(spread, index, look.Value, comp, compId);

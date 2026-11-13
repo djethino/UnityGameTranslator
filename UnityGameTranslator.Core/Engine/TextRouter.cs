@@ -33,6 +33,9 @@ namespace UnityGameTranslator.Core
 
         // --- what is known ---
         IDictionary<string, TranslationEntry> GameStore { get; }
+
+        /// <summary>The ways the game shows a line of its file that the file does not write (Engine/DisplayMatch); null when the host has none.</summary>
+        DisplayMatch GameDisplay { get; }
         IDictionary<string, TranslationEntry> OwnUiStore { get; }
         ReadbackIndex Readback { get; }
         StaleSnapshot Stale { get; }

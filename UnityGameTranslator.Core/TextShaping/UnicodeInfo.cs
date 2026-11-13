@@ -115,6 +115,32 @@ namespace UnityGameTranslator.Core.TextShaping
         /// <summary>The text with its first letter written as a small letter (a link's <c>case: lower-first</c>).</summary>
         internal static string LowerFirst(string text) => MapFirst(text, CaseTables.SmallKeys, CaseTables.SmallValues);
 
+        /// <summary>The whole text in capitals (full unconditional uppercase: « ß » gives « SS »). Language-independent, from the pinned Unicode.</summary>
+        internal static string ToUpper(string text) => MapAll(text, CaseTables.UpperKeys, CaseTables.UpperValues);
+
+        /// <summary>The whole text in small letters (unconditional lowercase, letter by letter: no final-sigma rule, which depends on the neighbours).</summary>
+        internal static string ToLower(string text) => MapAll(text, CaseTables.SmallKeys, CaseTables.SmallValues);
+
+        private static string MapAll(string text, int[] keys, string[] values)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            System.Text.StringBuilder built = null;
+            for (int i = 0; i < text.Length;)
+            {
+                int cp = CodePointAt(text, i);
+                int length = cp > 0xFFFF ? 2 : 1;
+                int at = System.Array.BinarySearch(keys, cp);
+                if (at >= 0)
+                {
+                    if (built == null) built = new System.Text.StringBuilder(text.Length + 4).Append(text, 0, i);
+                    built.Append(values[at]);
+                }
+                else if (built != null) built.Append(text, i, length);
+                i += length;
+            }
+            return built == null ? text : built.ToString();
+        }
+
         private static string MapFirst(string text, int[] keys, string[] values)
         {
             if (string.IsNullOrEmpty(text)) return text;

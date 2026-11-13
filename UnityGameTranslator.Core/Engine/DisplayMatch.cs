@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using UnityGameTranslator.Common;
+
+namespace UnityGameTranslator.Core
+{
+    /// <summary>
+    /// The rungs of the ladder AFTER the exact, normalised and trimmed ones: the ways a GAME shows a
+    /// line of the file that are not the way the file writes it. One rung per partial file
+    /// (<c>DisplayMatch.Case.cs</c>, <c>.LineBreak.cs</c>…), one shared set of indexes of the file's keys here.
+    ///
+    /// 🔴 **A rung RECOGNISES a unit; it never decides what to do with an unknown one.** It answers
+    /// with the translation of a line the file already holds, or with nothing. What becomes of a text
+    /// no rung knows (queued, composed, kept as shown) is the router's, after its guards
+    /// (analyse/poc-affichage-integration-routeur.md): a rung that answered before the guards would
+    /// see our own output read back and the fragments of a reveal.
+    ///
+    /// ⚠ **The game's side only.** The mod's own interface is never asked of these: its labels are
+    /// ours, written in the form we wrote them.
+    ///
+    /// 🔴 **Indexed by EVENT, never searched, never rebuilt on a count.** The indexes are made once when
+    /// a store is first met (<see cref="Rebuild"/>), then told each key that arrives (<see cref="Added"/>)
+    /// by the doors that put a line in the file — the same ones that tell <see cref="LinkIndex"/>. A
+    /// lookup is a table read. A line that goes or changes its words keeps its key, so the index stays
+    /// as it is and <see cref="Translated"/> asks the store whether the line is still usable.
+    ///
+    /// Pure by contract (linked by Core.Checks): the store in, an answer out. The rungs are written in
+    /// the mod's form from the proof of concept's, and held by its measures (routing/cases.json, the
+    /// replays of real traces kept in prototypes/).
+    /// </summary>
+    public sealed partial class DisplayMatch
+    {
+        private readonly IDictionary<string, TranslationEntry> _store;
+        private readonly object _gate = new object();
+
+        public DisplayMatch(IDictionary<string, TranslationEntry> store)
+        {
+            _store = store ?? throw new ArgumentNullException(nameof(store));
+            Rebuild();
+        }
+
+        /// <summary>One set of indexes per store (the game's), kept as long as the store lives.</summary>
+        private static readonly ConditionalWeakTable<IDictionary<string, TranslationEntry>, DisplayMatch> ByStore =
+            new ConditionalWeakTable<IDictionary<string, TranslationEntry>, DisplayMatch>();
+
+        /// <summary>The indexes of a store, made at the first ask.</summary>
+        public static DisplayMatch For(IDictionary<string, TranslationEntry> store)
+            => store == null ? null : ByStore.GetValue(store, s => new DisplayMatch(s));
+
+        /// <summary>
+        /// The store's lines were replaced as a whole (a file loaded, a merge's result put in): every index is
+        /// made again from what it holds. Said by the doors that do that, never by a lookup.
+        /// </summary>
+        public void Rebuild()
+        {
+            lock (_gate)
+            {
+                ClearIndexes();
+                // A copy of the keys: the worker adds lines while this walks, under the cache's lock the caller holds.
+                foreach (string key in new List<string>(_store.Keys)) Enter(key);
+            }
+        }
+
+        /// <summary>A line was added to the store (or put there again): its key enters the indexes.</summary>
+        public void Added(string key)
+        {
+            if (key == null) return;
+            lock (_gate) { Enter(key); }
+        }
+
+        /// <summary>A line of the file that is usable: it holds a translation, and is not one the game must keep as it is.</summary>
+        private static bool Usable(TranslationEntry entry) => entry != null && !entry.IsEmpty && entry.Tag != "S";
+
+        /// <summary>A line of the file that is usable and really differs from its own key — what a rung may answer with.</summary>
+        private bool Translated(string key, out TranslationEntry entry)
+            => _store.TryGetValue(key, out entry) && Usable(entry) && entry.Value != key;
+
+        // One line per rung that keeps an index of its own: the rung's file holds what it keeps.
+        private void ClearIndexes()
+        {
+            ClearCase();
+            ClearLineBreak();
+        }
+
+        private void Enter(string key)
+        {
+            EnterCase(key);
+            EnterLineBreak(key);
+        }
+    }
+}

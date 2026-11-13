@@ -117,7 +117,7 @@ namespace UnityGameTranslator.Core
             // 🔴 The ladder — exact, normalized, trimmed, pattern — lives in Engine/TextGate.cs,
             // where its order is held by cases. What follows is what a verdict DOES here: the
             // counters, the bounded debug lines, and the tracking a hit needs.
-            var look = TextGate.Lookup(text, isOwnUI, store, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern);
+            var look = TextGate.Lookup(text, isOwnUI, store, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern, isOwnUI ? null : _host.GameDisplay);
 
             if (look.Outcome == GateOutcome.Hit)
             {

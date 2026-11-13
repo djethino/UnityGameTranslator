@@ -36,7 +36,7 @@ namespace UnityGameTranslator.Core
     }
 
     /// <summary>Which rung of the ladder answered. <see cref="None"/> on a miss.</summary>
-    public enum GateStage { None, Exact, Normalized, Trimmed, Pattern }
+    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern }
 
     /// <summary>
     /// The gate's answer, with the one thing every caller needs after a miss: the text in the
@@ -195,13 +195,15 @@ namespace UnityGameTranslator.Core
         /// <param name="normalizeNumbers">Whether numbers are lifted into [!v*N] slots (the <c>normalize_numbers</c> setting).</param>
         /// <param name="variables">The game's variables; may be null when there are none.</param>
         /// <param name="patterns">The game's cached sentences with slots: the text in, the filled translation or null. May be null.</param>
+        /// <param name="display">The ways the game shows a line of the file that the file does not write (Engine/DisplayMatch); null for the interface and for a caller with none.</param>
         public static GateLookup Lookup(
             string text,
             bool isOwnUI,
             IDictionary<string, TranslationEntry> store,
             bool normalizeNumbers,
             IVariableSubstitution variables,
-            Func<string, string> patterns)
+            Func<string, string> patterns,
+            DisplayMatch display = null)
         {
             if (string.IsNullOrEmpty(text))
                 return GateLookup.KnownAt(GateStage.None, text);
@@ -252,6 +254,20 @@ namespace UnityGameTranslator.Core
                             normalizedText);
                     knownAt = GateStage.Trimmed;
                 }
+            }
+
+            // The GAME's line shown in another case than its file writes it, trimmed as above: case is layout, like
+            // the edges (DisplayMatch.ByCase). Then its breaks written the other way (ByLineBreak). Both are
+            // recognitions of a line the file HOLDS — never a guess about one it does not.
+            if (knownAt == GateStage.None && !isOwnUI && display != null)
+            {
+                string byCase = display.ByCase(normalizedText.Trim());
+                if (byCase != null)
+                    return GateLookup.Found(GateStage.Case, Repad(Restore(byCase, extractedNumbers, extractedVars, variables), text), normalizedText);
+
+                string byBreak = display.ByLineBreak(normalizedText.Trim());
+                if (byBreak != null)
+                    return GateLookup.Found(GateStage.LineBreak, Repad(Restore(byBreak, extractedNumbers, extractedVars, variables), text), normalizedText);
             }
 
             // The GAME's patterns only, on the text as shown.

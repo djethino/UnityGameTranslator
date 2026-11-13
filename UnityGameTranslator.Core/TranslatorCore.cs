@@ -972,7 +972,12 @@ namespace UnityGameTranslator.Core
         internal static void LineChangedForLinks(string key)
         {
             List<string> moved;
-            lock (lockObj) { moved = Links.LineChanged(TranslationCache, key); }
+            lock (lockObj)
+            {
+                moved = Links.LineChanged(TranslationCache, key);
+                // The ways the game shows this line other than the file writes it (Engine/DisplayMatch): its key is new to them.
+                DisplayMatch.For(TranslationCache).Added(key);
+            }
             if (moved.Count == 0) return;
             foreach (string movedKey in moved)
                 if (TranslationCache.TryGetValue(movedKey, out var line))
@@ -3304,6 +3309,9 @@ namespace UnityGameTranslator.Core
                 // 🔴 What the sentences that cite a term SHOW is worked out here, once, BEFORE the reverse
                 // index is built from it: our own output coming back is the shown text, never the marker.
                 Links.Rebuild(TranslationCache);
+                // The indexes of the ways the game shows a line other than the file writes it, made here with the
+                // file rather than at the first text asked on the screen.
+                DisplayMatch.For(TranslationCache);
                 foreach (var kv in TranslationCache)
                     IndexTranslatedValue(kv.Key, kv.Value.ShownOrValue, ownUi: false);
                 // The interface's, into ITS OWN index — never the game's. LoadModUiCache fills it
@@ -4317,6 +4325,7 @@ namespace UnityGameTranslator.Core
                 foreach (var kvp in merged)
                     TranslationCache[kvp.Key] = kvp.Value;
                 Links.Rebuild(TranslationCache);
+                DisplayMatch.For(TranslationCache).Rebuild();
                 ContentChanged();
             }
         }
@@ -6730,7 +6739,7 @@ namespace UnityGameTranslator.Core
             // Engine/TextGate.cs, where its order is held by cases. This door has no component and
             // no own-UI notion: it serves the localization fallback, which only ever sees the game.
             // (Until 2026-09-11 it carried its own copy, which had drifted; see the gate's remarks.)
-            var look = TextGate.Lookup(text, isOwnUI: false, TranslationCache, Config.normalize_numbers, GameVariables.Instance, TryPatternMatch);
+            var look = TextGate.Lookup(text, isOwnUI: false, TranslationCache, Config.normalize_numbers, GameVariables.Instance, TryPatternMatch, DisplayMatch.For(TranslationCache));
             switch (look.Outcome)
             {
                 case GateOutcome.Hit:
@@ -6887,6 +6896,7 @@ namespace UnityGameTranslator.Core
             public bool NormalizeNumbers => Config.normalize_numbers;
 
             public IDictionary<string, TranslationEntry> GameStore => TranslationCache;
+            public DisplayMatch GameDisplay => DisplayMatch.For(TranslationCache);
             public IDictionary<string, TranslationEntry> OwnUiStore => ModUiCache;
             public ReadbackIndex Readback => _readback;
             public StaleSnapshot Stale => _stale;

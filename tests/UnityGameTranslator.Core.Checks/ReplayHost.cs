@@ -52,6 +52,7 @@ namespace UnityGameTranslator.Core.Checks
         public bool NormalizeNumbers { get; set; } = true;
 
         public IDictionary<string, TranslationEntry> GameStore => _store;
+        public DisplayMatch GameDisplay => DisplayMatch.For(_store);
         public IDictionary<string, TranslationEntry> OwnUiStore => _ownUi;
         public ReadbackIndex Readback => _readback;
         public StaleSnapshot Stale => _stale;
@@ -154,6 +155,7 @@ namespace UnityGameTranslator.Core.Checks
         {
             string key = Router.NormalizeForCacheLookup(source);
             _store[key] = TranslationEntry.FromValue(translation, tag);
+            DisplayMatch.For(_store).Added(key);   // as AddToCache tells it
             _readback.Index(key, translation, ownUi: false, normalizeNumbers: NormalizeNumbers);
             // As AddToCache: a line with number slots changes the patterns.
             if (key.Contains(TextNormalization.PlaceholderPrefix)) _patterns.Rebuild(_store);
@@ -163,6 +165,7 @@ namespace UnityGameTranslator.Core.Checks
         public void AddEntry(string key, TranslationEntry entry)
         {
             _store[key] = entry;
+            DisplayMatch.For(_store).Added(key);
             _readback.Index(key, entry.Value, ownUi: false, normalizeNumbers: NormalizeNumbers);
             if (key.Contains(TextNormalization.PlaceholderPrefix)) _patterns.Rebuild(_store);
         }

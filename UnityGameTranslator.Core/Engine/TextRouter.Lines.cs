@@ -124,7 +124,7 @@ namespace UnityGameTranslator.Core
             {
                 string core = line.Trim('\r', '\n');
                 if (core.Length == 0) continue;
-                var look = TextGate.Lookup(core, isOwnUI, store, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern);
+                var look = TextGate.Lookup(core, isOwnUI, store, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern, isOwnUI ? null : _host.GameDisplay);
                 if (look.Outcome == GateOutcome.Hit) return true;
             }
             return false;

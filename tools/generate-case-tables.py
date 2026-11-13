@@ -10,7 +10,9 @@ own, from the UCD, like every other Unicode fact it uses.
 
   Titlecase   what the FIRST letter of a text becomes when it is written as a capital: Unicode's
               titlecase (a digraph « ǆ » becomes « ǅ », not « Ǆ »), else its uppercase
-  Lowercase   what the first letter becomes when it is written as a small letter
+  Lowercase   what the first letter becomes when it is written as a small letter — and, letter by letter,
+              what a whole text becomes in small letters
+  Uppercase   what a whole text becomes in capitals (« ß » gives « SS »)
 
 Both are the UNCONDITIONAL mappings only: UnicodeData.txt's simple ones, with SpecialCasing.txt's
 unconditional multi-letter ones laid over them (« ß » → « Ss »). A mapping that depends on the
@@ -99,6 +101,7 @@ def main():
         capital[cp] = title.get(cp, upper.get(cp))
     capital = {cp: v for cp, v in capital.items() if v != chr(cp)}
     lower = {cp: v for cp, v in lower.items() if v != chr(cp)}
+    upper = {cp: v for cp, v in upper.items() if v != chr(cp)}
 
     def esc(s):
         return "".join("\\u%04X" % ord(c) if ord(c) < 0x10000 else
@@ -132,11 +135,14 @@ def main():
     w("")
     w("        // What the first letter of a text becomes when it is written as a small letter.")
     emit(w, "Small", lower)
+    w("")
+    w("        // What a whole text is written in capitals with: the full unconditional uppercase (a text in capitals).")
+    emit(w, "Upper", upper)
     w("    }")
     w("}")
     with io.open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
-    print("wrote %s: %d capitals, %d small letters" % (os.path.normpath(OUT), len(capital), len(lower)))
+    print("wrote %s: %d capitals, %d small letters, %d uppercase" % (os.path.normpath(OUT), len(capital), len(lower), len(upper)))
 
 
 if __name__ == "__main__":

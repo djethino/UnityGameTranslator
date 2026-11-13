@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
+
+namespace UnityGameTranslator.Core.Checks
+{
+    /// <summary>
+    /// The ways a game shows a line of the file that the file does not write: the indexes are made by EVENTS
+    /// (a file, a replaced cache, a line that arrives), and the case is Unicode's, the pinned version's.
+    /// </summary>
+    internal static class DisplayMatchChecks
+    {
+        private static TranslationEntry Line(string value, string tag = "A") => new TranslationEntry { Value = value, Tag = tag };
+
+        public static void Run(Action<bool, string, string> check)
+        {
+            WhenTheIndexLearns(check);
+            WhatCaseIs(check);
+            WhatIsNotAnswered(check);
+            TheDoorsTellTheIndex(check);
+        }
+
+        private static void WhenTheIndexLearns(Action<bool, string, string> check)
+        {
+            var store = new Dictionary<string, TranslationEntry> { ["Bedroom"] = Line("Chambre") };
+            var display = new DisplayMatch(store);
+            check(display.ByCase("BEDROOM") == "CHAMBRE", "a line the file held at the start is answered by case", "the indexes are made with the store");
+
+            store["Kitchen"] = Line("Cuisine");
+            check(display.ByCase("KITCHEN") == null, "a line that arrived and was NOT told is not yet known to the index",
+                "no count, no search: an index moves on an event, and the doors that add a line say so (the check below holds them to it)");
+            display.Added("Kitchen");
+            check(display.ByCase("KITCHEN") == "CUISINE", "told, it is answered", "the event is what moves the index");
+
+            store.Clear();
+            store["Garden"] = Line("Jardin");
+            display.Rebuild();
+            check(display.ByCase("BEDROOM") == null && display.ByCase("GARDEN") == "JARDIN",
+                "a store replaced as a whole is indexed again, what is gone is gone", "a merge's result put in the cache");
+
+            store["Garden"] = Line("Verger");
+            check(display.ByCase("GARDEN") == "VERGER", "a line whose words change under the same key needs no event",
+                "the index holds keys; the translation is read from the store at the lookup");
+            store["Garden"] = Line("", "H");
+            check(display.ByCase("GARDEN") == null, "a line emptied is no longer answered", "a capture waiting for a translation answers nothing");
+            store["Garden"] = Line("Garden", "S");
+            check(display.ByCase("GARDEN") == null, "a line the game must keep as it is is not answered", "tag S");
+        }
+
+        private static void WhatCaseIs(Action<bool, string, string> check)
+        {
+            // The mapping is the pinned Unicode's, unconditional: no language's rule, no runtime's.
+            var store = new Dictionary<string, TranslationEntry>
+            {
+                ["Straße"] = Line("Rue"),
+                ["Ελλάδα"] = Line("Grèce"),
+                ["Мир"] = Line("Monde"),
+                ["\U00010428x"] = Line("Deseret"),
+            };
+            var display = new DisplayMatch(store);
+            check(display.ByCase("STRASSE") == "RUE", "a capital sharp s is two letters, found as the key writes it in small ones", "full uppercase mapping (SpecialCasing, unconditional)");
+            check(display.ByCase("ΕΛΛΆΔΑ") == "GRÈCE", "Greek in capitals finds its key", "no list of scripts: the table says");
+            check(display.ByCase("МИР") == "MONDE", "Cyrillic too", "the same table");
+            check(display.ByCase("\U00010400X") == "DESERET", "a letter outside the first plane is read as one, never cut", "a half of a surrogate pair is a broken string");
+
+            var caseless = new Dictionary<string, TranslationEntry> { ["星の硬貨"] = Line("Pièce") };
+            var none = new DisplayMatch(caseless);
+            check(none.ByCase("星の硬貨") == null, "a script with no case has no case variant", "nothing indexed, nothing answered");
+            check(none.ByCase(null) == null && none.ByCase("") == null, "no text, no answer", "nothing thrown");
+        }
+
+        private static void WhatIsNotAnswered(Action<bool, string, string> check)
+        {
+            var store = new Dictionary<string, TranslationEntry> { ["Bedroom"] = Line("Bedroom") };
+            var display = new DisplayMatch(store);
+            check(display.ByCase("BEDROOM") == null, "a line equal to its own key is no translation to put in another case", "the file says « no change »");
+            check(display.ByLineBreak("a\nb") == null && display.ByLineBreak("ab") == null,
+                "a text with no break, or with breaks nobody knows, answers nothing", "");
+        }
+
+        private static void TheDoorsTellTheIndex(Action<bool, string, string> check)
+        {
+            string core = FindCore();
+            if (core == null) { check(false, "the Core's source is found", "this check reads it"); return; }
+            string source = File.ReadAllText(Path.Combine(core, "TranslatorCore.cs")).Replace("\r\n", "\n");
+            check(Regex.IsMatch(source, @"DisplayMatch\.For\(TranslationCache\)\.Added\("),
+                "a line that arrives (the editor, a retranslation, a new translation) is told to the index",
+                "TranslatorCore is not linked here: its source is read — the index moves on an event, never on a count");
+            check(Regex.IsMatch(source, @"DisplayMatch\.For\(TranslationCache\)\.Rebuild\("),
+                "a cache replaced whole is indexed again", "a merge, a download");
+        }
+
+        private static string FindCore()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null)
+            {
+                string candidate = Path.Combine(dir.FullName, "UnityGameTranslator.Core");
+                if (Directory.Exists(Path.Combine(candidate, "UI"))) return candidate;
+                dir = dir.Parent;
+            }
+            return null;
+        }
+    }
+}

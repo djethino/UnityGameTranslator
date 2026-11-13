@@ -74,7 +74,7 @@ namespace UnityGameTranslator.Core
         /// <summary>The ladder's answer for a text, when it has a translation — nothing else.</summary>
         private string TranslationOf(string text, bool isOwnUI, IDictionary<string, TranslationEntry> store)
         {
-            var look = TextGate.Lookup(text, isOwnUI, store, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern);
+            var look = TextGate.Lookup(text, isOwnUI, store, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern, isOwnUI ? null : _host.GameDisplay);
             return look.Outcome == GateOutcome.Hit ? look.Value : null;
         }
     }

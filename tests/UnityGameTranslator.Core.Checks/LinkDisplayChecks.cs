@@ -177,6 +177,19 @@ namespace UnityGameTranslator.Core.Checks
 
         private static void WhenNothingIsLinked(Action<bool, string, string> check)
         {
+            // A game's own text that holds the marker's spelling, in a file of the format 1: shown as it is.
+            var game = new Dictionary<string, TranslationEntry>
+            {
+                ["Note [!g*0]"] = Line("Note [!g*0] (jeu)", "A"),
+                ["Tagged"] = Line("Marque [!g*1]", "H", new LineFields(true, null, null, null, null, null, null)),
+            };
+            new LinkIndex(Upper, Lower).Rebuild(game);
+            var look = TextGate.Lookup("Note [!g*0]", false, game, false, null, null);
+            check(game["Note [!g*0]"].ShownText == null && game["Tagged"].ShownText == null
+                  && game["Note [!g*0]"].ShownOrValue == "Note [!g*0] (jeu)" && look.Value == "Note [!g*0] (jeu)",
+                "a line with no link whose text holds the marker's spelling is shown as it is, to the byte",
+                "a marker alone makes no file of the format 2: the resolver never touches it (a line holding a term mark but no link neither)");
+
             var store = new Dictionary<string, TranslationEntry>();
             for (int i = 0; i < 1000; i++) store["Line " + i] = Line("Ligne " + i, "A");
             var index = new LinkIndex(Upper, Lower);
@@ -366,6 +379,7 @@ namespace UnityGameTranslator.Core.Checks
             watch.Restart();
             var moved = index.LineChanged(store, hot);
             watch.Stop();
+            double editMs = watch.Elapsed.TotalMilliseconds;
 
             // The same file with no link at all (a file of the format 1).
             var plain = new Dictionary<string, TranslationEntry>(lines);
@@ -375,9 +389,22 @@ namespace UnityGameTranslator.Core.Checks
             plainIndex.Rebuild(plain);
             double plainMs = watch.Elapsed.TotalMilliseconds;
 
+            // For scale: what a load ALREADY does to the same lines — the file read into lines, and each line put in the
+            // index of our own output. The shown texts are one more pass of the same size, not a new kind of cost.
+            var file = new JObject();
+            TranslationFileEntries.WriteInto(file, store);
+            string fileText = file.ToString(Newtonsoft.Json.Formatting.None);
+            watch.Restart();
+            var reread = TranslationFileEntries.ReadAll(JObject.Parse(fileText));
+            double readMs = watch.Elapsed.TotalMilliseconds;
+            var readback = new ReadbackIndex();
+            watch.Restart();
+            foreach (var kvp in reread.Entries) readback.Index(kvp.Key, kvp.Value.ShownOrValue, false, false);
+            double indexMs = watch.Elapsed.TotalMilliseconds;
+
             int linked = store.Values.Count(l => l.ShownText != null);
             check(linked > 50000 && moved.Count > 0,
-                $"MEASURED on {lines} synthetic lines ({linked} citing): load {loadMs:F0} ms, +{(memoryAfter - memoryBefore) / 1048576.0:F1} MB held; one term edited: {moved.Count} sentences re-read in {watch.Elapsed.TotalMilliseconds:F2} ms (the same file in format 1: {plainMs:F1} ms)",
+                $"MEASURED on {lines} synthetic lines ({linked} citing): load {loadMs:F0} ms, +{(memoryAfter - memoryBefore) / 1048576.0:F1} MB held; one term edited: {moved.Count} sentences re-read in {editMs:F2} ms (the same file in format 1: {plainMs:F1} ms); for scale, the same lines parsed from JSON {readMs:F0} ms, indexed for read-back {indexMs:F0} ms",
                 "the cost of the shown texts and of the index, once per file load and once per edited term");
         }
 

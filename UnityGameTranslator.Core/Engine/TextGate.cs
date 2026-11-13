@@ -36,7 +36,7 @@ namespace UnityGameTranslator.Core
     }
 
     /// <summary>Which rung of the ladder answered. <see cref="None"/> on a miss.</summary>
-    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern }
+    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup }
 
     /// <summary>
     /// The gate's answer, with the one thing every caller needs after a miss: the text in the
@@ -280,6 +280,17 @@ namespace UnityGameTranslator.Core
 
             if (knownAt != GateStage.None)
                 return GateLookup.KnownAt(knownAt, normalizedText);
+
+            // The GAME's text only, once nothing above knows it: the same words under the markup the game rewrote
+            // (DisplayMatch.ByMarkup). The game's invisible characters beside its tags belong to the markup: out for
+            // every rung, back after.
+            if (!isOwnUI && display != null)
+            {
+                string bare = DisplayMatch.WithoutControls(normalizedText, out var held);
+                string byMarkup = DisplayMatch.WithControls(display.ByMarkup(bare), held);
+                if (byMarkup != null)
+                    return GateLookup.Found(GateStage.Markup, Restore(byMarkup, extractedNumbers, extractedVars, variables), normalizedText);
+            }
 
             return GateLookup.Missed(normalizedText);
         }

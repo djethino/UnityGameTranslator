@@ -2120,6 +2120,7 @@ namespace UnityGameTranslator.Core
             _mainThreadId = Thread.CurrentThread.ManagedThreadId;
             Instance = new TranslatorCore();
             Adapter = adapter;
+            TranslationMerger.Say = LogInfo;
             // Every failure caught at a boundary is said in this log (Engine/Faults).
             Faults.AttachSink(line => adapter.LogWarning(line));
             // What an assembly could not load of its types: an expected answer, at debug level.
@@ -3901,12 +3902,10 @@ namespace UnityGameTranslator.Core
                 if (newKey != kv.Key)
                     cache.Remove(kv.Key);
 
-                cache[newKey] = new TranslationEntry
-                {
-                    Value = newVal,
-                    Tag = kv.Value.Tag,
-                    Index = kv.Value.Index
-                };
+                // A copy, so whatever else the line holds goes with it (fields of the format 2).
+                var migrated = kv.Value.Clone();
+                migrated.Value = newVal;
+                cache[newKey] = migrated;
             }
 
             return toMigrate.Count;
@@ -4048,29 +4047,11 @@ namespace UnityGameTranslator.Core
                 // could never survive a reload anyway, while the hash computed before that reload
                 // said the file differed from the server. The library follows the website, which
                 // is what issues file_hash and therefore what decides.
-                var lines = new List<KeyValuePair<string, TranslationLine>>(TranslationCache.Count);
-                foreach (var kvp in TranslationCache)
-                {
-                    // The cache always carries a tag; an entry without one is machine output, which
-                    // is what it was before tags existed. The VALUE is passed as it stands — null
-                    // included — because the website keeps a null there rather than emptying it.
-                    lines.Add(new KeyValuePair<string, TranslationLine>(
-                        kvp.Key, new TranslationLine(kvp.Value.Value, kvp.Value.Tag ?? "A")));
-                }
-
-                // Interface lines the published copy still carries count as present — see
-                // ModUiMigration.StillCountsAsPublished for why, and for its cases.
-                foreach (var kvp in AncestorCache)
-                {
-                    if (!ModUiMigration.StillCountsAsPublished(kvp.Value?.Tag,
-                                                               TranslationCache.ContainsKey(kvp.Key)))
-                        continue;
-
-                    lines.Add(new KeyValuePair<string, TranslationLine>(
-                        kvp.Key, new TranslationLine(kvp.Value.Value, kvp.Value.Tag)));
-                }
-
-                return ContentHash.Of(lines, FileUuid);
+                //
+                // Built by Engine/LineHashing, which hands the library each line WITH its fields of
+                // the format 2 — and the interface lines the published copy still carries, as the
+                // ancestor holds them (ModUiMigration.StillCountsAsPublished).
+                return LineHashing.ContentHash(TranslationCache, AncestorCache, FileUuid);
             }
             catch (Exception e)
             {
@@ -4107,14 +4088,7 @@ namespace UnityGameTranslator.Core
         {
             try
             {
-                var lines = new List<KeyValuePair<string, TranslationLine>>(TranslationCache.Count);
-                foreach (var kvp in TranslationCache)
-                {
-                    lines.Add(new KeyValuePair<string, TranslationLine>(
-                        kvp.Key, new TranslationLine(kvp.Value.Value, kvp.Value.Tag ?? "A")));
-                }
-
-                var document = new StringBuilder(ContentHash.Of(lines, string.Empty));
+                var document = new StringBuilder(LineHashing.Fingerprint(TranslationCache));
 
                 foreach (var section in SettingsSections.All)
                 {
@@ -4459,9 +4433,14 @@ namespace UnityGameTranslator.Core
         {
             public string Key;
             public bool HadEntry;
-            public string PreviousValue;
-            public string PreviousTag;
-            public long? PreviousIndex;
+            /// <summary>
+            /// The line as it stood, COPIED whole (<see cref="TranslationEntry.Clone"/>): a failed
+            /// retranslation puts back the words, the tag, the capture order and the fields of the
+            /// format 2 of that one line, never a part of it.
+            /// </summary>
+            public TranslationEntry Previous;
+            public string PreviousValue => Previous?.Value;
+            public long? PreviousIndex => Previous?.Index;
             public bool IsOwnUI;
 
             /// <summary>
@@ -4552,9 +4531,7 @@ namespace UnityGameTranslator.Core
                 {
                     Key = key,
                     HadEntry = hadEntry,
-                    PreviousValue = hadEntry ? previous.Value : null,
-                    PreviousTag = hadEntry ? (previous.Tag ?? "A") : null,
-                    PreviousIndex = hadEntry ? previous.Index : null,
+                    Previous = hadEntry ? Taken(previous) : null,
                     IsOwnUI = isOwnUI,
                     StoreResult = storeResult
                 };
@@ -4723,7 +4700,15 @@ namespace UnityGameTranslator.Core
             }
         }
 
-        /// <summary>Put back the entry a retranslation took out, tag and capture order included.</summary>
+        /// <summary>A line as it stands, copied whole; a line with no tag is machine output.</summary>
+        private static TranslationEntry Taken(TranslationEntry line)
+        {
+            var copy = line.Clone();
+            if (copy.Tag == null) copy.Tag = "A";
+            return copy;
+        }
+
+        /// <summary>Put back the entry a retranslation took out, tag, capture order and fields included.</summary>
         private static void RestorePreviousEntry(RetranslateRequest request)
         {
             if (request == null || !request.HadEntry) return;
@@ -4735,13 +4720,10 @@ namespace UnityGameTranslator.Core
             {
                 // Back where it was taken from — the request remembers which file that is.
                 var store = request.IsOwnUI ? ModUiCache : TranslationCache;
-                store[request.Key] = new TranslationEntry
-                {
-                    Value = request.PreviousValue,
-                    Tag = request.PreviousTag,
-                    // The interface is not in the web editors' ordered list and takes no index.
-                    Index = request.IsOwnUI ? request.PreviousIndex : (request.PreviousIndex ?? NextOrderIndex())
-                };
+                var restored = request.Previous.Clone();
+                // The interface is not in the web editors' ordered list and takes no index.
+                if (!request.IsOwnUI && !restored.Index.HasValue) restored.Index = NextOrderIndex();
+                store[request.Key] = restored;
                 if (request.IsOwnUI) modUiCacheModified = true;
                 else ContentChanged();
             }
@@ -7167,6 +7149,8 @@ namespace UnityGameTranslator.Core
                 lines = TranslationCache?.Count ?? 0;
                 WriteIdentityInto(output);
                 WriteSectionsInto(output);
+                // Sent as it was read: the site holds what the file holds.
+                Store.WriteOtherMetadataInto(output);
                 TranslationFileEntries.WriteInto(output, TranslationCache);
             }
 
@@ -7224,19 +7208,15 @@ namespace UnityGameTranslator.Core
                 // empty section is omitted: its absence means "nothing set".
                 WriteSectionsInto(output);
 
+                // What this mod read and does not understand (_lists, a newer writer's names) goes
+                // back as it came.
+                Store.WriteOtherMetadataInto(output);
 
                 // The lines as they stand this instant, copied: the document is finished and
                 // written later, possibly on another thread, while the game goes on translating.
                 var lines = new Dictionary<string, TranslationEntry>(TranslationCache.Count);
                 foreach (var kvp in TranslationCache)
-                {
-                    lines[kvp.Key] = new TranslationEntry
-                    {
-                        Value = kvp.Value.Value,
-                        Tag = kvp.Value.Tag,
-                        Index = kvp.Value.Index,
-                    };
-                }
+                    lines[kvp.Key] = kvp.Value.Clone();
 
                 // Cleared at the snapshot, not at the write: a change made while the file is
                 // being written is a change the file does not hold, and the next tick must save.

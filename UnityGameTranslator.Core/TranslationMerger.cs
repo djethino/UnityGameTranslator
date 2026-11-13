@@ -11,6 +11,12 @@ namespace UnityGameTranslator.Core
     /// </summary>
     public static class TranslationMerger
     {
+        /// <summary>
+        /// Where the merge says what it left out. Set by TranslatorCore at start-up: this file is pure
+        /// (the checks project links it), so it cannot name the log itself. Absent = nothing said.
+        /// </summary>
+        public static System.Action<string> Say;
+
         // Helper for .NET Standard 2.0 compatibility (GetValueOrDefault not available)
         private static TValue GetOrDefault<TKey, TValue>(Dictionary<TKey, TValue> dict, TKey key)
         {
@@ -29,6 +35,23 @@ namespace UnityGameTranslator.Core
             Dictionary<string, TranslationEntry> remote,
             Dictionary<string, TranslationEntry> ancestor)
         {
+            // The format of each side: what its file declared (LineSet.Format, read with the lines), or
+            // the format 2 as soon as a line holds a field of it. The local side is this mod's own file.
+            return MergeWithTags(local, remote, ancestor,
+                LineSet.FormatOf(local, TranslationFormat.Current),
+                LineSet.FormatOf(remote), LineSet.FormatOf(ancestor));
+        }
+
+        /// <summary>
+        /// The same merge with the three formats said. The socle's rule needs them to tell "this
+        /// side holds no mark" (a file of the format 1) from "this side removed it" (a file of the format 2).
+        /// </summary>
+        public static MergeResultWithTags MergeWithTags(
+            Dictionary<string, TranslationEntry> local,
+            Dictionary<string, TranslationEntry> remote,
+            Dictionary<string, TranslationEntry> ancestor,
+            int localFormat, int remoteFormat, int ancestorFormat)
+        {
             var result = new MergeResultWithTags
             {
                 Merged = new Dictionary<string, TranslationEntry>(),
@@ -43,6 +66,12 @@ namespace UnityGameTranslator.Core
             if (ancestor != null) allKeys.UnionWith(ancestor.Keys.Where(k => !Common.TranslationFileKeys.IsMetadataKey(k)));
 
             int interfaceLinesDropped = 0;
+
+            // The lines this side owns, for the renumbering below: by reference, and a line REBUILT
+            // from a local one (its fields settled by the merge) is still this side's.
+            var ownedByLocal = new HashSet<TranslationEntry>();
+            if (local != null)
+                foreach (var entry in local.Values) ownedByLocal.Add(entry);
 
             foreach (var key in allKeys)
             {
@@ -67,7 +96,9 @@ namespace UnityGameTranslator.Core
                     continue;
                 }
 
-                var decision = ResolveKeyWithTags(key, localEntry, remoteEntry, ancestorEntry, result.Statistics);
+                var decision = ResolveKeyWithTags(key, localEntry, remoteEntry, ancestorEntry, result.Statistics,
+                                                  localFormat, remoteFormat, ancestorFormat);
+                if (decision.Rebuilt && decision.FromLocal) ownedByLocal.Add(decision.FinalEntry);
 
                 if (decision.HasConflict)
                 {
@@ -91,11 +122,11 @@ namespace UnityGameTranslator.Core
 
             if (interfaceLinesDropped > 0)
             {
-                TranslatorCore.LogInfo($"[Merge] Left out {interfaceLinesDropped} interface line(s): "
+                Say?.Invoke($"[Merge] Left out {interfaceLinesDropped} interface line(s): "
                     + "the mod's own labels are not part of a game translation.");
             }
 
-            RenumberMergedIndices(result.Merged, local);
+            RenumberMergedIndices(result.Merged, ownedByLocal);
 
             return result;
         }
@@ -113,18 +144,12 @@ namespace UnityGameTranslator.Core
         /// </summary>
         private static void RenumberMergedIndices(
             Dictionary<string, TranslationEntry> merged,
-            Dictionary<string, TranslationEntry> local)
+            HashSet<TranslationEntry> localEntries)
         {
             if (merged == null || merged.Count == 0) return;
 
-            // Entries kept from the local side, by reference (Merged reuses the
-            // input TranslationEntry instances)
-            var localEntries = new HashSet<TranslationEntry>();
-            if (local != null)
-            {
-                foreach (var entry in local.Values)
-                    localEntries.Add(entry);
-            }
+            // localEntries: the entries kept from the local side, by reference (Merged reuses the
+            // input TranslationEntry instances, or a rebuilt one the caller registered)
 
             long maxIndex = 0;
             var localIndices = new HashSet<long>();
@@ -178,9 +203,11 @@ namespace UnityGameTranslator.Core
             TranslationEntry localEntry,
             TranslationEntry remoteEntry,
             TranslationEntry ancestorEntry,
-            MergeStatistics stats)
+            MergeStatistics stats,
+            int localFormat, int remoteFormat, int ancestorFormat)
         {
-            var decision = Merge.Decide(Line(localEntry), Line(remoteEntry), Line(ancestorEntry));
+            var decision = Merge.Decide(Line(localEntry), Line(remoteEntry), Line(ancestorEntry),
+                                        localFormat, remoteFormat, ancestorFormat);
 
             switch (decision.Reason)
             {
@@ -210,18 +237,61 @@ namespace UnityGameTranslator.Core
                 default: chosen = null; break;
             }
 
+            // 🔴 What the merged line holds of the format 2 is the socle's answer, applied as it says:
+            // the fields of the side whose TEXT was not taken (FieldsFrom), the links without the
+            // words they were written for gone (LinksDropped), what a person decided settled
+            // element by element (MergedUnlinked, MergedLinks). Only then is a line BUILT; every
+            // other line is the caller's own instance, as before.
+            bool rebuilt = false;
+            if (chosen != null)
+            {
+                var fields = chosen.Fields;
+                bool settled = false;
+
+                if (decision.FieldsFrom != MergeFieldsFrom.None)
+                {
+                    fields = decision.FieldsFrom == MergeFieldsFrom.Local ? localEntry?.Fields : remoteEntry?.Fields;
+                    if (decision.LinksDropped && fields != null) fields = fields.WithoutLinks();
+                    settled = true;
+                }
+                if (decision.MergedUnlinked != null)
+                {
+                    fields = (fields ?? LineFields.None).WithUnlinked(decision.MergedUnlinked);
+                    settled = true;
+                }
+                if (decision.MergedLinks != null)
+                {
+                    fields = (fields ?? LineFields.None).WithLinks(decision.MergedLinks);
+                    settled = true;
+                }
+
+                if (settled)
+                {
+                    if (fields != null && fields.IsEmpty) fields = null;
+                    // Nothing changed against the chosen line: it stays the caller's instance.
+                    if (!LineFields.Same(fields, chosen.Fields))
+                    {
+                        chosen = chosen.Clone();
+                        chosen.Fields = fields;
+                        rebuilt = true;
+                    }
+                }
+            }
+
             return new KeyDecisionWithTags
             {
                 FinalEntry = chosen,
                 HasConflict = decision.IsConflict,
                 ConflictType = Translate(decision.Conflict),
                 Verdict = decision.Verdict,
+                Rebuilt = rebuilt,
+                FromLocal = decision.Verdict == MergeVerdict.TakeLocal,
             };
         }
 
-        /// <summary>One entry as the shared rule sees it, or nothing when the key is absent.</summary>
+        /// <summary>One entry as the shared rule sees it (words, tag and fields), or nothing when the key is absent.</summary>
         private static TranslationLine? Line(TranslationEntry entry) =>
-            entry == null ? (TranslationLine?)null : new TranslationLine(entry.Value, entry.Tag);
+            entry == null ? (TranslationLine?)null : entry.ToLine();
 
         private static ConflictType Translate(ConflictKind kind)
         {
@@ -230,6 +300,7 @@ namespace UnityGameTranslator.Core
                 case ConflictKind.NoAncestor: return ConflictType.NoAncestor;
                 case ConflictKind.LocalModifiedRemoteDeleted: return ConflictType.LocalModifiedRemoteDeleted;
                 case ConflictKind.RemoteModifiedLocalDeleted: return ConflictType.RemoteModifiedLocalDeleted;
+                case ConflictKind.PersonDecisionLost: return ConflictType.PersonDecisionLost;
                 default: return ConflictType.BothModified;
             }
         }
@@ -240,6 +311,9 @@ namespace UnityGameTranslator.Core
             public bool HasConflict { get; set; }
             public ConflictType ConflictType { get; set; }
             public MergeVerdict Verdict { get; set; }
+            /// <summary>The line was built by this merge (its fields were settled), not handed over as it came.</summary>
+            public bool Rebuilt { get; set; }
+            public bool FromLocal { get; set; }
         }
     }
 
@@ -356,7 +430,13 @@ namespace UnityGameTranslator.Core
         LocalModifiedRemoteDeleted,
 
         /// <summary>Remote modified but local deleted the key</summary>
-        RemoteModifiedLocalDeleted
+        RemoteModifiedLocalDeleted,
+
+        /// <summary>
+        /// The machine rewrote the words of a sentence on which a person had set a link.
+        /// The person's line is the one shown; somebody decides.
+        /// </summary>
+        PersonDecisionLost
     }
 
     public enum ConflictResolution

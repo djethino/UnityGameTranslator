@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityGameTranslator.Common;
 
@@ -40,8 +41,7 @@ namespace UnityGameTranslator.Core
         public const long MaxOrderIndex = 9007199254740991L;
 
         /// <summary>The game's lines, by normalised key.</summary>
-        public Dictionary<string, TranslationEntry> Entries { get; }
-            = new Dictionary<string, TranslationEntry>();
+        public LineSet Entries { get; } = new LineSet();
 
         /// <summary>
         /// Interface lines found where they no longer belong. Null while there are none.
@@ -63,6 +63,12 @@ namespace UnityGameTranslator.Core
         {
             var read = new TranslationFileEntries();
             if (file == null) return read;
+
+            // The format the file declares travels with its lines (LineSet): a merge needs it to tell
+            // "this side holds no mark" from "this side removed it".
+            read.Entries.Format = TranslationFormat.OfFile(
+                file["_engine_version"] != null && file["_engine_version"].Type == JTokenType.Integer
+                    ? (int?)file["_engine_version"].Value<int>() : null);
 
             foreach (var property in file.Properties())
             {
@@ -94,33 +100,9 @@ namespace UnityGameTranslator.Core
             // Normalize key line endings for cross-platform consistency
             string normalizedKey = TextNormalization.NormalizeLineEndings(key);
 
-            TranslationEntry entry;
-            if (value.Type == JTokenType.Object)
-            {
-                // New format: {"v": "value", "t": "A", "i": 123}
-                var obj = value as JObject;
-                entry = new TranslationEntry
-                {
-                    // Normalize value line endings too
-                    Value = TextNormalization.NormalizeLineEndings(obj?["v"]?.ToString() ?? ""),
-                    Tag = obj?["t"]?.ToString() ?? "A",
-                    Index = ReadIndex(obj?["i"]),
-                };
-            }
-            else if (value.Type == JTokenType.String)
-            {
-                // Legacy format: a bare string. Read, then written back in the current shape.
-                entry = new TranslationEntry
-                {
-                    Value = TextNormalization.NormalizeLineEndings(value.ToString()),
-                    Tag = "A",  // Default to AI for legacy data
-                };
-                NeedsRewrite = true;
-            }
-            else
-            {
-                return;
-            }
+            var entry = ReadLine(value, readIndex: true, out bool wasBareString);
+            if (entry == null) return;
+            if (wasBareString) NeedsRewrite = true;
 
             // 🔴 An interface line has no business in this file any more. It is taken out here —
             // before anything counts, hashes or merges it — and what becomes of it is settled by
@@ -189,21 +171,231 @@ namespace UnityGameTranslator.Core
             keys.Sort(System.StringComparer.Ordinal);
 
             foreach (string key in keys)
+                output[key] = WriteLine(entries[key], withIndex: true);
+        }
+
+        // ── ONE reader and ONE writer of a line ────────────────────────────────────────────────
+        //
+        // 🔴 Every line this mod reads from a file — the game's translation, the ancestor, the Main's
+        // ancestor, somebody else's download — goes through ReadLine; every line it writes — the
+        // file, the upload, the ancestors — through WriteLine. Two readers and two writers is how
+        // the fields of the format 2 were lost at sixteen places: a reader that does not read
+        // them and a writer that does not write them are the same defect.
+
+        /// <summary>
+        /// One line of a file. Null for what is not a line (a value of another type); the bare
+        /// string of the very first format is read as a machine line and said (<paramref name="wasBareString"/>).
+        ///
+        /// 🔴 A field of the format 2 of the wrong shape is a FILE that is not well formed, and
+        /// says so (<see cref="FormatException"/> — the loader sets such a file aside rather than
+        /// writing it back without the field). Nothing here drops it quietly.
+        /// </summary>
+        /// <param name="readIndex">False for an ancestor, which has never carried the capture order.</param>
+        public static TranslationEntry ReadLine(JToken value, bool readIndex, out bool wasBareString)
+        {
+            wasBareString = false;
+            if (value == null) return null;
+
+            if (value.Type == JTokenType.Object)
             {
-                var entry = entries[key];
-                var line = new JObject
+                // {"v": "value", "t": "A", "i": 123, …fields of the format 2}
+                var obj = (JObject)value;
+                return new TranslationEntry
                 {
-                    ["v"] = entry.Value,
-                    // The cache always carries a tag; without one a line is machine output, which
-                    // is what every line was before tags existed.
-                    ["t"] = entry.Tag ?? "A",
+                    // Normalize value line endings too
+                    Value = TextNormalization.NormalizeLineEndings(obj["v"]?.ToString() ?? ""),
+                    Tag = obj["t"]?.ToString() ?? "A",
+                    Index = readIndex ? ReadIndex(obj["i"]) : null,
+                    Fields = ReadFields(obj),
                 };
+            }
 
-                if (entry.Index.HasValue) line["i"] = entry.Index.Value;
+            if (value.Type == JTokenType.String)
+            {
+                // Legacy format: a bare string. Read, then written back in the current shape.
+                wasBareString = true;
+                return new TranslationEntry
+                {
+                    Value = TextNormalization.NormalizeLineEndings(value.ToString()),
+                    Tag = "A",  // Default to AI for legacy data
+                };
+            }
 
-                output[key] = line;
+            return null;
+        }
+
+        /// <summary>
+        /// One line as the file holds it: v, t, the capture order, then the fields of the format 2 in the
+        /// order the schema lists them (term, forms, use, class, oracle, links, unlinked), each only
+        /// when it holds something. A line of the format 1 writes exactly what it always wrote.
+        /// </summary>
+        /// <param name="withIndex">False for an ancestor.</param>
+        public static JObject WriteLine(TranslationEntry entry, bool withIndex)
+        {
+            var line = new JObject
+            {
+                ["v"] = entry.Value,
+                // The cache always carries a tag; without one a line is machine output, which
+                // is what every line was before tags existed.
+                ["t"] = entry.Tag ?? "A",
+            };
+
+            // ⚠ An absent index is OMITTED, never written as null. The website refuses `"i": null`
+            // outright, so a file carrying one cannot be published at all.
+            if (withIndex && entry.Index.HasValue) line["i"] = entry.Index.Value;
+
+            if (entry.Fields != null) WriteFields(line, entry.Fields);
+            return line;
+        }
+
+        private static LineFields ReadFields(JObject line)
+        {
+            // The ordinary line: not one of the seven names is there. Checked first, by lookup, so a
+            // file of the format 1 pays seven failed lookups per line and allocates nothing.
+            if (!line.ContainsKey("term") && !line.ContainsKey("forms") && !line.ContainsKey("use")
+                && !line.ContainsKey("class") && !line.ContainsKey("oracle") && !line.ContainsKey("links")
+                && !line.ContainsKey("unlinked"))
+                return null;
+
+            bool term = false;
+            if (line.TryGetValue("term", out var termToken))
+            {
+                if (termToken.Type != JTokenType.Boolean) throw Malformed("term", "true");
+                term = termToken.Value<bool>();
+            }
+
+            var forms = line.TryGetValue("forms", out var formsToken) ? PairsOf(formsToken, "forms") : null;
+            var klass = line.TryGetValue("class", out var classToken) ? PairsOf(classToken, "class") : null;
+
+            string oracle = null;
+            if (line.TryGetValue("oracle", out var oracleToken))
+            {
+                if (oracleToken.Type != JTokenType.String) throw Malformed("oracle", "a string");
+                oracle = oracleToken.Value<string>();
+            }
+
+            List<KeyValuePair<string, LineUse>> use = null;
+            if (line.TryGetValue("use", out var useToken))
+            {
+                if (!(useToken is JObject useObject)) throw Malformed("use", "an object");
+                use = new List<KeyValuePair<string, LineUse>>();
+                foreach (var p in useObject.Properties())
+                {
+                    var one = new LineUse();
+                    if (p.Value.Type == JTokenType.String) one.Form = p.Value.Value<string>();
+                    else if (p.Value is JObject) one.ByClass = PairsOf(p.Value, "use");
+                    // null: a use that holds nothing is written as JSON null, and read back as one.
+                    else if (p.Value.Type != JTokenType.Null) throw Malformed("use", "a form or an object of forms");
+                    use.Add(new KeyValuePair<string, LineUse>(p.Name, one));
+                }
+            }
+
+            List<LineLink> links = null;
+            if (line.TryGetValue("links", out var linksToken))
+            {
+                if (!(linksToken is JArray linksArray)) throw Malformed("links", "an array");
+                links = new List<LineLink>(linksArray.Count);
+                foreach (var item in linksArray)
+                {
+                    if (!(item is JObject link)) throw Malformed("links", "an array of objects");
+                    links.Add(new LineLink
+                    {
+                        To = Text(link, "to"), Form = Text(link, "form"), Case = Text(link, "case"),
+                        By = Text(link, "by"), Was = Text(link, "was"), Own = Text(link, "own"),
+                    });
+                }
+            }
+
+            List<string> unlinked = null;
+            if (line.TryGetValue("unlinked", out var unlinkedToken))
+            {
+                if (!(unlinkedToken is JArray unlinkedArray)) throw Malformed("unlinked", "an array");
+                unlinked = new List<string>(unlinkedArray.Count);
+                foreach (var item in unlinkedArray)
+                {
+                    if (!(item is JObject refused)) throw Malformed("unlinked", "an array of objects");
+                    unlinked.Add(Text(refused, "to") ?? "");
+                }
+            }
+
+            var fields = new LineFields(term, forms, use, klass, oracle, links, unlinked);
+            return fields.IsEmpty ? null : fields;
+        }
+
+        private static void WriteFields(JObject line, LineFields fields)
+        {
+            if (fields.Term) line["term"] = true;
+
+            if (fields.Forms != null) line["forms"] = PairsObject(fields.Forms);
+
+            if (fields.Use != null)
+            {
+                var use = new JObject();
+                foreach (var one in fields.Use)
+                {
+                    if (one.Value.ByClass != null && one.Value.ByClass.Count > 0) use[one.Key] = PairsObject(one.Value.ByClass);
+                    else if (one.Value.Form != null) use[one.Key] = one.Value.Form;
+                    else use[one.Key] = JValue.CreateNull();
+                }
+                line["use"] = use;
+            }
+
+            if (fields.Class != null) line["class"] = PairsObject(fields.Class);
+            if (fields.Oracle != null) line["oracle"] = fields.Oracle;
+
+            if (fields.Links != null)
+            {
+                var links = new JArray();
+                foreach (var link in fields.Links)
+                {
+                    var one = new JObject();
+                    if (link.To != null) one["to"] = link.To;
+                    if (link.Form != null) one["form"] = link.Form;
+                    if (link.Case != null) one["case"] = link.Case;
+                    if (link.By != null) one["by"] = link.By;
+                    if (link.Was != null) one["was"] = link.Was;
+                    if (link.Own != null) one["own"] = link.Own;
+                    links.Add(one);
+                }
+                line["links"] = links;
+            }
+
+            if (fields.Unlinked != null)
+            {
+                var refused = new JArray();
+                foreach (var key in fields.Unlinked) refused.Add(new JObject { ["to"] = key });
+                line["unlinked"] = refused;
             }
         }
+
+        private static List<KeyValuePair<string, string>> PairsOf(JToken token, string name)
+        {
+            if (!(token is JObject obj)) throw Malformed(name, "an object of texts");
+            var list = new List<KeyValuePair<string, string>>(obj.Count);
+            foreach (var p in obj.Properties())
+            {
+                if (p.Value.Type != JTokenType.String) throw Malformed(name, "an object of texts");
+                list.Add(new KeyValuePair<string, string>(p.Name, TextNormalization.NormalizeLineEndings(p.Value.Value<string>())));
+            }
+            return list;
+        }
+
+        private static JObject PairsObject(IReadOnlyList<KeyValuePair<string, string>> pairs)
+        {
+            var obj = new JObject();
+            foreach (var pair in pairs) obj[pair.Key] = pair.Value;
+            return obj;
+        }
+
+        private static string Text(JObject obj, string name)
+        {
+            if (!obj.TryGetValue(name, out var token)) return null;
+            if (token.Type != JTokenType.String) throw Malformed(name, "a string");
+            return token.Value<string>();
+        }
+
+        private static FormatException Malformed(string field, string expected) =>
+            new FormatException("A line's \"" + field + "\" must be " + expected + ".");
 
         /// <summary>How many lines were given an index they did not have.</summary>
         public int Backfilled { get; private set; }

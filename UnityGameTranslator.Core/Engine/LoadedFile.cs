@@ -95,6 +95,12 @@ namespace UnityGameTranslator.Core
         /// </summary>
         public string StrandedUiFont;
 
+        /// <summary>
+        /// What the file carries that is neither a line nor a name this version acts on, in file order:
+        /// <c>_lists</c>, and whatever a newer writer added. Kept, never interpreted.
+        /// </summary>
+        public readonly List<KeyValuePair<string, JToken>> Unknown = new List<KeyValuePair<string, JToken>>();
+
         /// <summary>The lines themselves, read by <see cref="TranslationFileEntries"/> (collisions, stranded interface lines, indices).</summary>
         public readonly TranslationFileEntries Entries = new TranslationFileEntries();
 
@@ -185,8 +191,14 @@ namespace UnityGameTranslator.Core
                     // Engine/TranslationFileEntries, where it can be replayed without a game.
                     file.Entries.Read(prop.Name, prop.Value);
                 }
-                // Anything else — an underscore name this version does not know, holding no line —
-                // is a newer writer's metadata, left alone (TranslationFileKeys).
+                // Anything else — an underscore name this version does not know, holding no line,
+                // or one of the socle's names this version does not act on (_lists) — is a newer
+                // writer's metadata. 🔴 KEPT, as it was read, and written back (TranslationStore.OtherMetadata):
+                // what this mod does not understand it does not destroy.
+                else
+                {
+                    file.Unknown.Add(new KeyValuePair<string, JToken>(prop.Name, prop.Value));
+                }
             }
 
             return file;

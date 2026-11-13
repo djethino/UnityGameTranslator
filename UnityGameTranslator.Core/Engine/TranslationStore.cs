@@ -67,7 +67,7 @@ namespace UnityGameTranslator.Core
         public int LocalChanges { get; private set; }
 
         /// <summary>What the two sides last agreed on. Empty when there is no ancestor.</summary>
-        public Dictionary<string, TranslationEntry> Ancestor { get; private set; } = new Dictionary<string, TranslationEntry>();
+        public Dictionary<string, TranslationEntry> Ancestor { get; private set; } = new LineSet();
 
         /// <summary>
         /// The ancestor's settings sections as written beside its lines, or null when UNKNOWN — an
@@ -103,6 +103,40 @@ namespace UnityGameTranslator.Core
             ForkedFromResolvedLines = file.ForkedFromResolvedLines;
             ForkedFromContentHash = file.ForkedFromContentHash;
             LocalChanges = file.LocalChanges;
+
+            _otherMetadata = null;
+            if (file.Unknown.Count > 0)
+            {
+                _otherMetadata = new JObject();
+                foreach (var kept in file.Unknown) _otherMetadata[kept.Key] = kept.Value.DeepClone();
+            }
+        }
+
+        /// <summary>
+        /// What the file carried that this mod does not act on (<c>_lists</c>, a newer writer's names),
+        /// exactly as it was read; null when there was none. Replaced with the file at every load —
+        /// the previous file's never survives into the next.
+        /// </summary>
+        private JObject _otherMetadata;
+
+        /// <summary>
+        /// Write back what was read and not understood, after the names this mod writes itself.
+        ///
+        /// 🔴 **A mod that does not understand something does not destroy it.** Both the file and what is
+        /// sent to the site carry it. ⚠ Not guaranteed: the position of these keys among the others
+        /// (they come after the mod's own metadata and before the lines, whatever place they had), and
+        /// the file's spaces and line breaks (the document is written whole, indented like every save).
+        /// A name this mod writes itself is never overwritten from here.
+        /// </summary>
+        public void WriteOtherMetadataInto(JObject output)
+        {
+            if (output == null) throw new ArgumentNullException(nameof(output));
+            if (_otherMetadata == null) return;
+            foreach (var kept in _otherMetadata.Properties())
+            {
+                if (output.ContainsKey(kept.Name)) continue;
+                output[kept.Name] = kept.Value.DeepClone();
+            }
         }
 
         /// <summary>
@@ -113,7 +147,7 @@ namespace UnityGameTranslator.Core
         {
             if (!File.Exists(AncestorPath))
             {
-                Ancestor = new Dictionary<string, TranslationEntry>();
+                Ancestor = new LineSet();
                 AncestorSettings = null;
                 return;
             }
@@ -127,7 +161,7 @@ namespace UnityGameTranslator.Core
         /// <summary>The Main as last merged from, or empty when this file never merged from one.</summary>
         public Dictionary<string, TranslationEntry> ReadMainAncestor()
         {
-            if (!File.Exists(MainAncestorPath)) return new Dictionary<string, TranslationEntry>();
+            if (!File.Exists(MainAncestorPath)) return new LineSet();
             return LinesOf(JObject.Parse(File.ReadAllText(MainAncestorPath).Replace("\r\n", "\n")));
         }
 
@@ -219,7 +253,7 @@ namespace UnityGameTranslator.Core
             SiteId = null;
             LocalChanges = lineCount;
 
-            Ancestor = new Dictionary<string, TranslationEntry>();
+            Ancestor = new LineSet();
             AncestorSettings = null;
             return CompanionFiles.DeleteAncestors(TranslationPath);
         }
@@ -236,8 +270,7 @@ namespace UnityGameTranslator.Core
                 return;
             }
             if (!Ancestor.TryGetValue(key, out var ancestorEntry)
-                || ancestorEntry.Value != entry.Value
-                || ancestorEntry.Tag != entry.Tag)
+                || !TranslationEntry.Same(ancestorEntry, entry))
             {
                 LocalChanges++;
             }
@@ -266,8 +299,7 @@ namespace UnityGameTranslator.Core
             {
                 if (Common.TranslationFileKeys.IsMetadataKey(kvp.Key)) continue;
                 if (!Ancestor.TryGetValue(kvp.Key, out var ancestorEntry)
-                    || ancestorEntry.Value != kvp.Value.Value
-                    || ancestorEntry.Tag != kvp.Value.Tag)
+                    || !TranslationEntry.Same(ancestorEntry, kvp.Value))
                 {
                     changes++;
                 }
@@ -334,11 +366,8 @@ namespace UnityGameTranslator.Core
             foreach (var kvp in lines)
             {
                 if (Common.TranslationFileKeys.IsMetadataKey(kvp.Key)) continue;
-                output[kvp.Key] = new JObject
-                {
-                    ["v"] = kvp.Value.Value,
-                    ["t"] = kvp.Value.Tag ?? "A"
-                };
+                // The one writer of a line; an ancestor has never carried the capture order.
+                output[kvp.Key] = TranslationFileEntries.WriteLine(kvp.Value, withIndex: false);
             }
 
             // Only what was actually seen goes beside the lines: without the settings there is no
@@ -353,33 +382,28 @@ namespace UnityGameTranslator.Core
             AtomicFile.WriteAllText(path, output.ToString(Formatting.Indented));
         }
 
-        /// <summary>The lines of an ancestor file: the `{v, t}` form, and the bare-string form older files carry.</summary>
-        private static Dictionary<string, TranslationEntry> LinesOf(JObject parsed)
+        /// <summary>
+        /// The lines of an ancestor file, by the reader every line goes through
+        /// (<see cref="TranslationFileEntries.ReadLine"/>), and the format the file was written in.
+        /// An ancestor has never carried the capture order, and a file that holds a field of the
+        /// format 2 is of the format 2 whatever it declares (<see cref="LineSet.FormatOf"/>).
+        /// </summary>
+        private static LineSet LinesOf(JObject parsed)
         {
-            var result = new Dictionary<string, TranslationEntry>();
+            var result = new LineSet
+            {
+                Format = TranslationFormat.OfFile(parsed["_engine_version"] != null
+                    && parsed["_engine_version"].Type == JTokenType.Integer
+                        ? (int?)parsed["_engine_version"].Value<int>() : null),
+            };
             foreach (var prop in parsed.Properties())
             {
                 if (!TranslationFileEntries.IsLine(prop.Name, prop.Value)) continue;
-                string key = TextNormalization.NormalizeLineEndings(prop.Name);
-
-                if (prop.Value.Type == JTokenType.Object)
-                {
-                    var obj = prop.Value as JObject;
-                    result[key] = new TranslationEntry
-                    {
-                        Value = TextNormalization.NormalizeLineEndings(obj?["v"]?.ToString() ?? ""),
-                        Tag = obj?["t"]?.ToString() ?? "A"
-                    };
-                }
-                else if (prop.Value.Type == JTokenType.String)
-                {
-                    result[key] = new TranslationEntry
-                    {
-                        Value = TextNormalization.NormalizeLineEndings(prop.Value.ToString()),
-                        Tag = "A"
-                    };
-                }
+                var entry = TranslationFileEntries.ReadLine(prop.Value, readIndex: false, out _);
+                if (entry == null) continue;
+                result[TextNormalization.NormalizeLineEndings(prop.Name)] = entry;
             }
+            result.Format = LineSet.FormatOf(result, result.Format);
             return result;
         }
 
@@ -396,15 +420,8 @@ namespace UnityGameTranslator.Core
             return sections;
         }
 
-        private static Dictionary<string, TranslationEntry> Copy(IDictionary<string, TranslationEntry> lines)
-        {
-            var copy = new Dictionary<string, TranslationEntry>();
-            foreach (var kvp in lines)
-            {
-                if (Common.TranslationFileKeys.IsMetadataKey(kvp.Key)) continue;
-                copy[kvp.Key] = new TranslationEntry { Value = kvp.Value.Value, Tag = kvp.Value.Tag };
-            }
-            return copy;
-        }
+        /// <summary>What an ancestor keeps of the lines it is made from: the words, the tag and the fields — not the capture order.</summary>
+        private static LineSet Copy(IDictionary<string, TranslationEntry> lines)
+            => LineSet.Copy(lines, keepIndex: false, format: LineSet.FormatOf(lines));
     }
 }

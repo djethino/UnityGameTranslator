@@ -5071,19 +5071,11 @@ namespace UnityGameTranslator.Core.UI
         /// </summary>
         private static Dictionary<string, TranslationEntry> CopyEntries(IEnumerable<KeyValuePair<string, TranslationEntry>> src)
         {
-            var copy = new Dictionary<string, TranslationEntry>();
-            if (src == null) return copy;
-            foreach (var kvp in src)
-            {
-                if (Common.TranslationFileKeys.IsMetadataKey(kvp.Key) || kvp.Value == null) continue;
-                copy[kvp.Key] = new TranslationEntry
-                {
-                    Value = kvp.Value.Value,
-                    Tag = kvp.Value.Tag,
-                    Index = kvp.Value.Index
-                };
-            }
-            return copy;
+            // The one copy of a line (TranslationEntry.Clone), fields of the format 2 included.
+            var lines = new Dictionary<string, TranslationEntry>();
+            if (src != null)
+                foreach (var kvp in src) lines[kvp.Key] = kvp.Value;
+            return LineSet.Copy(lines, keepIndex: true, format: LineSet.FormatOf(lines));
         }
 
         private static Dictionary<string, TranslationEntry> SnapshotTranslationCache()

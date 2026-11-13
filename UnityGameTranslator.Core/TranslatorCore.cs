@@ -4575,7 +4575,7 @@ namespace UnityGameTranslator.Core
                     if (!isOwnUI) ContentChanged();
                 }
             }
-            if (storeResult && !isOwnUI) LineChangedForLinks(key);
+            if (storeResult && !request.IsOwnUI) LineChangedForLinks(key);
 
             if (storeResult && key.Contains(PlaceholderPrefix))
                 BuildPatternEntries();

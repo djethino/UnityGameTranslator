@@ -49,6 +49,21 @@ namespace UnityGameTranslator.Core
         public LineFields Fields { get; set; }
 
         /// <summary>
+        /// What this sentence SHOWS when it cites terms (<c>[!g*N]</c>), worked out by
+        /// <see cref="LinkIndex"/> when something changes — or NULL, which is every line of a file of
+        /// the format 1 and every line that cites nothing.
+        ///
+        /// 🔴 **Derived, so never written anywhere**: not into a file, a request, a hash or a copy
+        /// (<see cref="Clone"/> does not carry it). <see cref="Value"/> is what the file holds and what
+        /// travels; this is what the player reads. **LinkIndex is its only writer** — a check reads the
+        /// source for any other assignment.
+        /// </summary>
+        public string ShownText { get; internal set; }
+
+        /// <summary>What the player reads for this line: the resolved sentence, else its words.</summary>
+        public string ShownOrValue => ShownText ?? Value;
+
+        /// <summary>
         /// A copy of this line, fields included. The ONLY way to copy one: a hand-built
         /// <c>new TranslationEntry { Value, Tag, Index }</c> is how fields were lost at six places.
         /// </summary>

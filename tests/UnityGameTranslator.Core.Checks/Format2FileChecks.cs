@@ -51,7 +51,7 @@ namespace UnityGameTranslator.Core.Checks
         /// version, identity, stamps, what the mod does not understand, then the lines sorted by key
         /// (ordinal, so the bracket and the underscore fall after the capitals).
         /// </summary>
-        private static JObject Format2File(Action<JObject> change = null)
+        internal static JObject Format2File(Action<JObject> change = null)
         {
             var file = new JObject
             {
@@ -113,13 +113,13 @@ namespace UnityGameTranslator.Core.Checks
             return file;
         }
 
-        private static string Text(JObject file) => file.ToString(Formatting.Indented);
+        internal static string Text(JObject file) => file.ToString(Formatting.Indented);
 
         /// <summary>
         /// load → save, as the mod does it: the file read by LoadedFile (identity, what is not understood,
         /// lines), then written as PrepareSave and WriteSave write it.
         /// </summary>
-        private static string LoadThenSave(string fileText, bool backfillMissingIndices = false)
+        internal static string LoadThenSave(string fileText, bool backfillMissingIndices = false)
         {
             var parsed = JObject.Parse(fileText.Replace("\r\n", "\n"));
             var file = LoadedFile.Read(parsed);

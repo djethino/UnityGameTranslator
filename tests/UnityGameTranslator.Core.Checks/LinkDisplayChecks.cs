@@ -1,0 +1,316 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
+using UnityGameTranslator.Common;
+
+namespace UnityGameTranslator.Core.Checks
+{
+    /// <summary>
+    /// What a sentence that cites a term SHOWS, and when that is worked out.
+    ///
+    /// 🔴 The file says « Pas assez de [!g*0] ! » and a link to « Star Coin »; the player reads the
+    /// sentence with the term written as the link asks. That text is derived (<see cref="TranslationEntry.ShownText"/>),
+    /// worked out when a file loads and when a line changes — never at a lookup, and never written
+    /// back into a file, a request or a hash.
+    /// </summary>
+    internal static class LinkDisplayChecks
+    {
+        // The caller's two case functions. The test's own: the library holds none.
+        private static string Upper(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
+        private static string Lower(string s) => s.Length == 0 ? s : char.ToLowerInvariant(s[0]) + s.Substring(1);
+
+        public static void Run(Action<bool, string, string> check)
+        {
+            WhatASentenceShows(check);
+            WhenATermChanges(check);
+            WhenATermIsGone(check);
+            WhenNothingIsLinked(check);
+            WhatIsNeverWritten(check);
+            TheOnlyWriter(check);
+            WhatItCosts(check);
+        }
+
+        private static TranslationEntry Line(string value, string tag, LineFields fields = null)
+            => new TranslationEntry { Value = value, Tag = tag, Fields = fields };
+
+        private static LineFields Forms(params string[] idAndText)
+        {
+            var forms = new List<KeyValuePair<string, string>>();
+            for (int i = 0; i < idAndText.Length; i += 2) forms.Add(new KeyValuePair<string, string>(idAndText[i], idAndText[i + 1]));
+            return new LineFields(true, forms, null, null, null, null, null);
+        }
+
+        private static LineFields Links(params LineLink[] links) => new LineFields(false, null, null, null, null, links, null);
+
+        private static LineLink Link(string to, string form = null, string by = "A", string was = null, string @case = null, string own = null)
+            => new LineLink { To = to, Form = form, By = by, Was = was, Case = @case, Own = own };
+
+        private static Dictionary<string, TranslationEntry> Coins()
+        {
+            return new Dictionary<string, TranslationEntry>
+            {
+                ["Star Coin"] = Line("Pièce d'étoile", "V", Forms("f1", "pièces d'étoile", "f2", "de la pièce d'étoile")),
+                ["Not enough Star Coins!"] = Line("Pas assez de [!g*0] !", "A", Links(Link("Star Coin", "f1", was: "pièces d'étoile"))),
+                ["You found a Star Coin."] = Line("Vous avez trouvé une [!g*0].", "A", Links(Link("Star Coin", "0", was: "pièce d'étoile", @case: LinkReading.LowerFirst))),
+                ["Play"] = Line("Jouer", "A"),
+            };
+        }
+
+        private static void WhatASentenceShows(Action<bool, string, string> check)
+        {
+            var store = Coins();
+            var said = new List<string>();
+            var index = new LinkIndex(Upper, Lower, said.Add);
+            index.Rebuild(store);
+
+            check(store["Not enough Star Coins!"].ShownText == "Pas assez de pièces d'étoile !"
+                  && store["Not enough Star Coins!"].Value.Contains("[!g*0]"),
+                "a sentence shows its term in the form the link names; the file keeps the marker",
+                "ShownText is what the player reads, Value what travels");
+            check(store["You found a Star Coin."].ShownText == "Vous avez trouvé une pièce d'étoile.",
+                "the term's own writing is read for form 0, its first letter lowered as the link asks",
+                "the case is the sentence's own: « Pièce » at the head of a line, « pièce » inside one");
+            check(store["Play"].ShownText == null && store["Play"].ShownOrValue == "Jouer" && store["Star Coin"].ShownText == null,
+                "a line that cites nothing shows its own words, and holds no second text",
+                "nothing is allocated for an ordinary line");
+            check(index.CitingSentences == 2 && index.CitedBy("Star Coin").Count == 2 && said.Count == 0,
+                "the index knows who cites a term", "a changed term touches these sentences and no other");
+
+            var noCase = new LinkIndex(null, null, said.Add);
+            var plain = Coins();
+            noCase.Rebuild(plain);
+            check(plain["You found a Star Coin."].ShownText == "Vous avez trouvé une Pièce d'étoile." && said.Count == 1,
+                "with no case function a case is not applied, the term is shown as written, and it is said once",
+                "said, not hidden — and once per sentence, never a count of the first ten");
+            noCase.Rebuild(plain);
+            check(said.Count == 1, "reading the same file again says nothing more", "one diagnostic per distinct event");
+
+            var own = Coins();
+            own["Not enough Star Coins!"] = Line("Pas assez de [!g*0] !", "A",
+                Links(Link("Star Coin", "f1", by: "H", was: "pièces d'étoile", own: "ces pièces")));
+            new LinkIndex(Upper, Lower).Rebuild(own);
+            check(own["Not enough Star Coins!"].ShownText == "Pas assez de ces pièces !",
+                "« Only this text »: the sentence's own writing passes before every form",
+                "it never follows the term");
+        }
+
+        private static void WhenATermChanges(Action<bool, string, string> check)
+        {
+            var store = Coins();
+            store["Other sentence"] = Line("Rien à voir.", "A");
+            var index = new LinkIndex(Upper, Lower);
+            index.Rebuild(store);
+
+            // The value of the term changes (the editor, a merge, a download put another line there).
+            store["Star Coin"] = Line("Pièce stellaire", "H", store["Star Coin"].Fields);
+            var moved = index.LineChanged(store, "Star Coin");
+            check(moved.Count == 1 && moved[0] == "You found a Star Coin."
+                  && store["You found a Star Coin."].ShownText == "Vous avez trouvé une pièce stellaire.",
+                "a term whose own writing changes changes the sentences that read it, at once, with no model",
+                "the sentence that reads form f1 does not move: only what the change touches is told");
+            check(store["Not enough Star Coins!"].ShownText == "Pas assez de pièces d'étoile !",
+                "a sentence that reads a named form keeps it while only the term's own words move", "the form is a writing of its own");
+
+            // A written form changes: the sentence reading it follows.
+            store["Star Coin"] = Line("Pièce stellaire", "H", Forms("f1", "pièces stellaires"));
+            moved = index.LineChanged(store, "Star Coin");
+            check(store["Not enough Star Coins!"].ShownText == "Pas assez de pièces stellaires !" && moved.Contains("Not enough Star Coins!"),
+                "a form of the term changes: the sentence reading it follows", "the player sees it without waiting for anything");
+            check(!moved.Contains("Other sentence") && !moved.Contains("Play"),
+                "and a sentence that cites nothing is not touched", "no pass over the file");
+
+            // The sentence itself changes: its own reading is made again, and its citations are followed.
+            store["Not enough Star Coins!"] = Line("Plus de [!g*0] !", "H", Links(Link("Star Coin", "f1", was: "x")));
+            moved = index.LineChanged(store, "Not enough Star Coins!");
+            check(moved.SequenceEqual(new[] { "Not enough Star Coins!" }) && store["Not enough Star Coins!"].ShownText == "Plus de pièces stellaires !",
+                "a sentence edited is read again on its own", "its words changed, not its term");
+
+            store["Not enough Star Coins!"] = Line("Plus rien !", "H");
+            moved = index.LineChanged(store, "Not enough Star Coins!");
+            check(store["Not enough Star Coins!"].ShownText == null && index.CitedBy("Star Coin").SequenceEqual(new[] { "You found a Star Coin." }),
+                "a sentence that stops citing leaves the index", "or a term's change would go on touching a line that no longer cites it");
+
+            // A line that was never a link is changed: nothing to tell.
+            store["Play"] = Line("Lancer", "H");
+            check(index.LineChanged(store, "Play").Count == 0, "an ordinary line changed tells nobody anything",
+                "the screen is refreshed for what moved, not for every edit");
+        }
+
+        private static void WhenATermIsGone(Action<bool, string, string> check)
+        {
+            var store = Coins();
+            var said = new List<string>();
+            var index = new LinkIndex(Upper, Lower, said.Add);
+            index.Rebuild(store);
+
+            store.Remove("Star Coin");
+            var moved = index.LineChanged(store, "Star Coin");
+            check(store["Not enough Star Coins!"].ShownText == "Pas assez de pièces d'étoile !"
+                  && store["You found a Star Coin."].ShownText == "Vous avez trouvé une pièce d'étoile."
+                  && moved.Count == 0,
+                "a term that is gone: the sentence shows the last writing it read, as it was — nothing moves on screen",
+                "what the player saw a moment ago is what he sees; never a hole, never the marker");
+            check(said.Count == 2 && said.All(s => s.Contains("gone")),
+                "and it is said, once per sentence and term", "the person who edits must know the term no longer follows");
+
+            // The link kept no writing: the term's key, the game's own word — never the marker.
+            store["Bare"] = Line("Voir [!g*0]", "A", Links(Link("Nowhere")));
+            index.LineChanged(store, "Bare");
+            check(store["Bare"].ShownText == "Voir Nowhere", "no writing kept either: the term's key is shown, never the marker", "LinkReading's last answer");
+
+            // A marker with no link.
+            store["Broken"] = Line("A [!g*3] b", "A", Links(Link("Star Coin")));
+            index.LineChanged(store, "Broken");
+            check(store["Broken"].ShownText == "A  b" && !store["Broken"].ShownText.Contains("[!g*"),
+                "a marker with no link is shown as nothing, never as the marker", "a file the writer rules refuse still must not put brackets on screen");
+
+            // The shown text never holds a marker, whatever the link.
+            bool none = store.Values.All(l => l.ShownText == null || !l.ShownText.Contains("[!g*"));
+            check(none, "no shown text holds a marker, ever", "that is what 'never the marker' means");
+        }
+
+        private static void WhenNothingIsLinked(Action<bool, string, string> check)
+        {
+            var store = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 1000; i++) store["Line " + i] = Line("Ligne " + i, "A");
+            var index = new LinkIndex(Upper, Lower);
+            index.Rebuild(store);
+            check(index.CitingSentences == 0 && store.Values.All(l => l.Fields == null && l.ShownText == null),
+                "a file of the format 1 has an empty index and no shown text", "nothing is held for it");
+            check(index.LineChanged(store, "Line 3").Count == 0 && index.LineChanged(store, "Nowhere").Count == 0,
+                "a change in such a file tells nobody anything", "the cost is one lookup in an empty table");
+        }
+
+        private static void WhatIsNeverWritten(Action<bool, string, string> check)
+        {
+            // A file with links, loaded, read, saved: the same bytes, and the shown text is nowhere.
+            string text = Format2FileChecks.Text(Format2FileChecks.Format2File());
+            var loaded = TranslationFileEntries.ReadAll(JObject.Parse(text)).Entries;
+            string before = LineHashing.ContentHash(loaded, null, "u");
+
+            var index = new LinkIndex(Upper, Lower);
+            index.Rebuild(loaded);
+            var sentence = loaded["Not enough Star Coins!"];
+            check(sentence.ShownText != null && sentence.ShownText != sentence.Value && !sentence.ShownText.Contains("[!g*"),
+                "the file's sentence is resolved", "the fixture holds a link with an own writing");
+
+            check(LineHashing.ContentHash(loaded, null, "u") == before,
+                "resolving changes no hash", "the hash is of what the file holds");
+
+            check(Format2FileChecks.LoadThenSave(text) == text,
+                "a file with links, loaded and saved, comes out as it went in", "the saving path never reads ShownText");
+
+            var output = new JObject();
+            TranslationFileEntries.WriteInto(output, loaded);
+            string written = output.ToString();
+            check(!written.Contains("hown") && !written.Contains(sentence.ShownText),
+                "the shown text is in no document written from the lines", "neither the file nor the upload");
+
+            check(sentence.Clone().ShownText == null && sentence.Clone().Fields != null,
+                "a copy of a line does not carry the shown text", "a snapshot or an ancestor must never hold what is derived");
+
+            var ancestor = new LineSet();
+            foreach (var kvp in loaded) ancestor[kvp.Key] = kvp.Value.Clone(false);
+            check(ancestor.Values.All(l => l.ShownText == null), "an ancestor holds none", "it is compared with what the file holds");
+        }
+
+        private static void TheOnlyWriter(Action<bool, string, string> check)
+        {
+            string core = FindCoreFolder();
+            check(core != null, "the Core's source is found", "this check reads it");
+            if (core == null) return;
+
+            var writes = new Regex(@"\.ShownText\s*=(?!=)", RegexOptions.Compiled);
+            var others = new List<string>();
+            foreach (var path in Directory.GetFiles(core, "*.cs", SearchOption.AllDirectories))
+            {
+                if (path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)) continue;
+                string name = Path.GetFileName(path);
+                if (name == "LinkIndex.cs") continue;
+                int n = 0;
+                foreach (string line in File.ReadLines(path))
+                {
+                    n++;
+                    string code = line.TrimStart();
+                    if (code.StartsWith("//") || code.StartsWith("///") || code.StartsWith("*")) continue;
+                    if (writes.IsMatch(line)) others.Add(name + ":" + n);
+                }
+            }
+            check(others.Count == 0, "LinkIndex is the only writer of a line's shown text" + (others.Count == 0 ? "" : ": " + string.Join(", ", others)),
+                "a second writer is a second answer to what the player reads");
+        }
+
+        private static void WhatItCosts(Action<bool, string, string> check)
+        {
+            // A file of the size of the heaviest game seen (118 000 lines), built here: no real text.
+            // 70 % of its lines cite (the study's range is 52 to 91 %), one to three terms each.
+            const int lines = 118000, terms = 6000;
+            var store = new Dictionary<string, TranslationEntry>(lines);
+            for (int t = 0; t < terms; t++)
+                store["Term " + t] = Line("Terme " + t, "V", Forms("f1", "termes " + t, "f2", "du terme " + t));
+            var random = new Random(7);
+            for (int i = terms; i < lines; i++)
+            {
+                string key = "Sentence " + i;
+                if (random.Next(100) < 70)
+                {
+                    int cited = 1 + random.Next(3);
+                    var links = new List<LineLink>();
+                    string value = "Début";
+                    for (int c = 0; c < cited; c++)
+                    {
+                        links.Add(Link("Term " + random.Next(terms), random.Next(2) == 0 ? "f1" : "f2", was: "x", @case: random.Next(3) == 0 ? LinkReading.LowerFirst : null));
+                        value += " [!g*" + c + "] et";
+                    }
+                    store[key] = Line(value + " fin " + i, "A", Links(links.ToArray()));
+                }
+                else store[key] = Line("Phrase simple " + i, "A");
+            }
+
+            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+            long memoryBefore = GC.GetTotalMemory(true);
+            var watch = Stopwatch.StartNew();
+            var index = new LinkIndex(Upper, Lower);
+            index.Rebuild(store);
+            watch.Stop();
+            long memoryAfter = GC.GetTotalMemory(true);
+            double loadMs = watch.Elapsed.TotalMilliseconds;
+
+            // One term changed: the sentences that cite it, and no more.
+            var hot = store.Where(kvp => kvp.Value.Fields?.Links != null).Select(kvp => kvp.Value.Fields.Links[0].To).GroupBy(x => x).OrderByDescending(g => g.Count()).First().Key;
+            store[hot] = Line("Terme changé", "H", Forms("f1", "termes changés", "f2", "du terme changé"));
+            watch.Restart();
+            var moved = index.LineChanged(store, hot);
+            watch.Stop();
+
+            // The same file with no link at all (a file of the format 1).
+            var plain = new Dictionary<string, TranslationEntry>(lines);
+            for (int i = 0; i < lines; i++) plain["Line " + i] = Line("Ligne " + i, "A");
+            var plainIndex = new LinkIndex(Upper, Lower);
+            watch.Restart();
+            plainIndex.Rebuild(plain);
+            double plainMs = watch.Elapsed.TotalMilliseconds;
+
+            int linked = store.Values.Count(l => l.ShownText != null);
+            check(linked > 50000 && moved.Count > 0,
+                $"MEASURED on {lines} synthetic lines ({linked} citing): load {loadMs:F0} ms, +{(memoryAfter - memoryBefore) / 1048576.0:F1} MB held; one term edited: {moved.Count} sentences re-read in {watch.Elapsed.TotalMilliseconds:F2} ms (the same file in format 1: {plainMs:F1} ms)",
+                "the cost of the shown texts and of the index, once per file load and once per edited term");
+        }
+
+        private static string FindCoreFolder()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null)
+            {
+                string candidate = Path.Combine(dir.FullName, "UnityGameTranslator.Core");
+                if (Directory.Exists(Path.Combine(candidate, "UI"))) return candidate;
+                dir = dir.Parent;
+            }
+            return null;
+        }
+    }
+}

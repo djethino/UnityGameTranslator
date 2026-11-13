@@ -94,6 +94,16 @@ namespace UnityGameTranslator.Core
             if (IsExpandedInPlace(text))
                 return text;
 
+            // 🔴 The beginning of a longer text of the file, on a component whose reveal has just grown to it: left
+            // as the game writes it, whatever the lookups below would make of it (TypingABeginning). The reveal
+            // was told above, so it settles as any other — and is answered then.
+            if (!isOwnUI && compId != -1 && TypingABeginning(compId, text))
+            {
+                if (_host.DebugMode && DiagnosticOnce.First("Router.typingBeginning", compId + "\u0001" + text))
+                    _host.LogDebug($"[TW-BEGINS] comp={compId} the beginning of a longer text, still typing — not answered: '{Head40(text)}'");
+                return text;
+            }
+
             // Fast path: check concat assembled cache (runtime only, not JSON)
             // Catches full tooltip texts that were assembled from translated deltas.
             string concatResult = GetConcatCacheResult(text);

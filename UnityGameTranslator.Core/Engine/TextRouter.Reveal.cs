@@ -82,6 +82,34 @@ namespace UnityGameTranslator.Core
             HoldTypewriting(state, compId, currentText, _host.Now, grew: true);
         }
 
+        /// <summary>
+        /// The reveal on this component has grown to this very text, and the file holds a longer text that
+        /// begins with it: what is on screen is the beginning of a text, not a text.
+        ///
+        /// 🔴 **Not answered while it types.** Six letters into a title typed letter by letter, a beginning was
+        /// answered from two short entries; the game read that back and typed on after it. Nothing is guessed and
+        /// nothing is kept back for good: the reveal goes on being followed, and the text is answered at the first
+        /// write that is no longer the beginning of another — or when the reveal stops (ProcessFinalizedText
+        /// writes it again; handed over, it is no longer typing). The event is the text that changes, never a delay.
+        ///
+        /// ⚠ This is NOT the rule ProcessFinalizedText refuses (« never because it begins a line the file
+        /// holds »): that one held a text that had STOPPED, and left it in the source language for good.
+        /// A text written whole never comes here either — only growth proves a reveal.
+        /// </summary>
+        private bool TypingABeginning(long compId, string text)
+        {
+            var state = PeekState(compId);
+            if (state == null || state.Mode != TextMode.Typewriter || state.TypewritingQueued
+                || !state.TypewritingGrew || state.TypewritingText != text)
+                return false;
+            return BeginsLongerText(text);
+        }
+
+        /// <summary>The game's file holds a longer text beginning with this one (DisplayMatch.BeginsLonger).</summary>
+        private bool BeginsLongerText(string text)
+            => !string.IsNullOrEmpty(text) && _host.GameDisplay != null
+               && _host.GameDisplay.BeginsLonger(NormalizeForCacheLookup(text));
+
         /// <summary>First 30 characters of a text, for a log line.</summary>
         private static string Head(string text)
         {
@@ -332,7 +360,11 @@ namespace UnityGameTranslator.Core
             if (string.IsNullOrEmpty(text)) return;
 
             string normalizedText = NormalizeForCacheLookup(text);
-            bool inCache = _host.GameStore.ContainsKey(normalizedText);
+            // Known as the setter would know it: the whole ladder, not the line-normalised key alone — a text the game
+            // shows in another case or with its breaks written the other way is in the file as far as the setter is
+            // concerned, and written again below it is answered.
+            bool inCache = _host.GameStore.ContainsKey(normalizedText)
+                || TextGate.Lookup(text, false, _host.GameStore, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern, _host.GameDisplay).Outcome != GateOutcome.Miss;
             // Also check reverse cache — text might already be translated (re-set by game).
             // The exact probe alone missed the re-decorated form, so the stabilizer queued our own
             // translation for a second pass: the entry was refused at storage, but the AI call had

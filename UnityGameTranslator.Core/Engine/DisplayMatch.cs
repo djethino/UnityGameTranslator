@@ -57,8 +57,10 @@ namespace UnityGameTranslator.Core
             lock (_gate)
             {
                 ClearIndexes();
+                BeginBulk();
                 // A copy of the keys: the worker adds lines while this walks, under the cache's lock the caller holds.
                 foreach (string key in new List<string>(_store.Keys)) Enter(key);
+                EndBulk();
             }
         }
 
@@ -81,12 +83,14 @@ namespace UnityGameTranslator.Core
         {
             ClearCase();
             ClearLineBreak();
+            ClearTyping();
         }
 
         private void Enter(string key)
         {
             EnterCase(key);
             EnterLineBreak(key);
+            EnterTyping(key);
         }
     }
 }

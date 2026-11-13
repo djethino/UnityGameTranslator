@@ -325,9 +325,20 @@ namespace UnityGameTranslator.Core
                 string priorSource = state.ReadBackTranslated != null && state.ReadBackTranslated == lastTranslatedTarget
                     ? state.ReadBackSource : null;
                 string whole = priorSource != null ? priorSource + delta : null;
-                string wholeTranslated = whole != null
-                    ? Translate(whole, comp, isOwnUI, skipTypewriting: true, skipQueueing: true)
-                    : null;
+                // Appended in a frame of its own: a reveal going on after our text, or a sentence added whole (below).
+                bool revealing = !writtenThisFrame && !isOwnUI;
+                // 🔴 **The beginning of a longer text of the file is not answered while it may still be typing** — the
+                // text so far, nor its last step alone (`o`, `a`, `i`, each an entry of its own, were answered one by
+                // one inside the words being typed). It is held as any addition is, and answered once the component
+                // stops (SettleAppend) — which needs the source of what it grew from: without it, only a reveal
+                // already seen growing is held, never a first addition nothing would come back for.
+                bool typedBeginning = revealing && whole != null && BeginsLongerText(whole);
+                bool stepOfBeginning = typedBeginning
+                    || revealing && BeginsLongerText(dCore)
+                       && (whole != null || state.Mode == TextMode.Typewriter && state.TypewritingGrew && !state.TypewritingQueued);
+                string wholeTranslated = whole == null ? null
+                    : typedBeginning ? whole
+                    : Translate(whole, comp, isOwnUI, skipTypewriting: true, skipQueueing: true);
 
                 bool missing = false;
                 if (whole != null && wholeTranslated != whole)
@@ -353,7 +364,6 @@ namespace UnityGameTranslator.Core
                     // once (eight characters, measured) or a tag counted in the length broke.
                     // Appended in the SAME frame, it is a part of an assembly and goes at once.
                     // What is known is shown now either way.
-                    bool revealing = !writtenThisFrame && !isOwnUI;
                     if (revealing)
                     {
                         // A component flagged as an assembly (its first parts came in one frame)
@@ -382,8 +392,10 @@ namespace UnityGameTranslator.Core
                             state.AppendBaseSource = priorSource;
                         }
                     }
-                    bool deltaMissing = false;
-                    string transCore = string.IsNullOrEmpty(dCore) ? "" : KeepBreaks(dCore, TranslateUnit(dCore, comp, isOwnUI, skipQueueing: whole == null || revealing, out deltaMissing));
+                    bool deltaMissing = stepOfBeginning;
+                    string transCore = string.IsNullOrEmpty(dCore) ? ""
+                        : stepOfBeginning ? dCore
+                        : KeepBreaks(dCore, TranslateUnit(dCore, comp, isOwnUI, skipQueueing: whole == null || revealing, out deltaMissing));
                     string translatedDelta = leadNL + transCore + trailNL;
                     textValue = lastTranslatedTarget + translatedDelta;
                     // Our text before it was complete unless it was itself an assembly still waiting.

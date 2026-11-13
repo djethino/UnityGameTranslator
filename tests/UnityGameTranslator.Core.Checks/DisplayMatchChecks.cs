@@ -18,6 +18,7 @@ namespace UnityGameTranslator.Core.Checks
             WhenTheIndexLearns(check);
             WhatCaseIs(check);
             WhatIsNotAnswered(check);
+            TheBeginningOfALongerText(check);
             TheDoorsTellTheIndex(check);
         }
 
@@ -77,6 +78,34 @@ namespace UnityGameTranslator.Core.Checks
             check(display.ByCase("BEDROOM") == null, "a line equal to its own key is no translation to put in another case", "the file says « no change »");
             check(display.ByLineBreak("a\nb") == null && display.ByLineBreak("ab") == null,
                 "a text with no break, or with breaks nobody knows, answers nothing", "");
+        }
+
+        private static void TheBeginningOfALongerText(Action<bool, string, string> check)
+        {
+            var store = new Dictionary<string, TranslationEntry>
+            {
+                ["Sun Room"] = Line("Salle du Soleil"),
+                ["Sun"] = Line("Soleil"),
+                ["Moon"] = Line("", "H"),
+                ["Zebra"] = Line("Zèbre"),
+            };
+            var display = new DisplayMatch(store);
+            check(display.BeginsLonger("Sun") && display.BeginsLonger("Su") && display.BeginsLonger("S") && display.BeginsLonger("Moo"),
+                "a text that begins a longer key of the file is the beginning of a text — translated or not",
+                "a longer text the file knows IS what may be being typed (a capture with nothing in it too)");
+            check(!display.BeginsLonger("Sun Room") && !display.BeginsLonger("Zebra") && !display.BeginsLonger("Sunny") && !display.BeginsLonger("sun") && !display.BeginsLonger("SUN") && !display.BeginsLonger(""),
+                "a whole key, a text that begins nothing, another case, no text: not a beginning",
+                "ordinal: the rung for case is another question, and a whole text is a text");
+            store["Sunrise"] = Line("Lever");
+            check(!display.BeginsLonger("Sunrise") && display.BeginsLonger("Sunr") == false, "a line that arrives and is not told is not yet known", "an event moves the index");
+            display.Added("Sunrise");
+            check(display.BeginsLonger("Sunr") && display.BeginsLonger("Sunris") && !display.BeginsLonger("Sunrise"),
+                "told, it is — the order is kept with the new key in it", "the keys that begin alike are neighbours, one by one as they come");
+            store.Clear();
+            store["Aa"] = Line("x"); store["Ab"] = Line("y"); store["Abc"] = Line("z");
+            display.Rebuild();
+            check(display.BeginsLonger("A") && display.BeginsLonger("Ab") && !display.BeginsLonger("Abc") && !display.BeginsLonger("Sun"),
+                "a store replaced as a whole is read again, in order, once", "what is gone is gone");
         }
 
         private static void TheDoorsTellTheIndex(Action<bool, string, string> check)

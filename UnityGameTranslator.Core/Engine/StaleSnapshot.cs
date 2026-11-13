@@ -102,7 +102,7 @@ namespace UnityGameTranslator.Core
 
             foreach (var kv in outgoing)
             {
-                string value = kv.Value?.Value;
+                string value = kv.Value?.ShownOrValue;   // what was ON SCREEN: a sentence that cites a term showed its writing
                 if (string.IsNullOrEmpty(value) || kv.Key == value) continue;
 
                 string normalizedValue = NormalizeLineEndings(value);
@@ -189,7 +189,7 @@ namespace UnityGameTranslator.Core
             if (current != null && current.TryGetValue(key, out var entry) && !string.IsNullOrEmpty(entry.Value)
                 && entry.Value != key && !entry.IsHumanEmpty && entry.Tag != "S")
             {
-                string newText = RestoreNumbersFromPlaceholders(entry.Value, capturedNumbers);
+                string newText = RestoreNumbersFromPlaceholders(entry.ShownOrValue, capturedNumbers);
                 string originalText = RestoreNumbersFromPlaceholders(key, capturedNumbers);
                 Debug?.Invoke($"[StaleRefresh] Refreshed stale translation for key: {key.Substring(0, Math.Min(40, key.Length))}");
                 return new StaleVerdict { Kind = StaleKind.Refreshed, Key = key, NewText = newText, OriginalText = originalText };

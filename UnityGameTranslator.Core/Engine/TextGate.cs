@@ -216,7 +216,7 @@ namespace UnityGameTranslator.Core
                 if (exactEntry.IsEmpty || exactEntry.Tag == "S")
                     return GateLookup.KnownAt(GateStage.Exact, text);
                 if (exactEntry.Value != text)
-                    return GateLookup.Found(GateStage.Exact, exactEntry.Value, text);
+                    return GateLookup.Found(GateStage.Exact, exactEntry.ShownOrValue, text);
                 // key == value: no translation needed
                 return GateLookup.KnownAt(GateStage.Exact, text);
             }
@@ -234,7 +234,7 @@ namespace UnityGameTranslator.Core
                     return GateLookup.KnownAt(GateStage.Normalized, normalizedText);
                 if (cachedEntry.Value != normalizedText)
                     return GateLookup.Found(GateStage.Normalized,
-                        Restore(cachedEntry.Value, extractedNumbers, extractedVars, variables), normalizedText);
+                        Restore(cachedEntry.ShownOrValue, extractedNumbers, extractedVars, variables), normalizedText);
                 knownAt = GateStage.Normalized;
             }
 
@@ -248,7 +248,7 @@ namespace UnityGameTranslator.Core
                         return GateLookup.KnownAt(GateStage.Trimmed, normalizedText);
                     if (cachedTrimmedEntry.Value != trimmed)
                         return GateLookup.Found(GateStage.Trimmed,
-                            Repad(Restore(cachedTrimmedEntry.Value, extractedNumbers, extractedVars, variables), text),
+                            Repad(Restore(cachedTrimmedEntry.ShownOrValue, extractedNumbers, extractedVars, variables), text),
                             normalizedText);
                     knownAt = GateStage.Trimmed;
                 }

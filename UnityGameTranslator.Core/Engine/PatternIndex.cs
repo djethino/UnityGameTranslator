@@ -61,7 +61,7 @@ namespace UnityGameTranslator.Core
                 var kept = new Dictionary<string, KeyValuePair<Regex, List<int>>>();
                 foreach (var kv in lines)
                 {
-                    string translated = kv.Value?.Value;
+                    string translated = kv.Value?.ShownOrValue;
                     // Key equal to its value: no translation to fill.
                     if (translated == null || kv.Key == translated) continue;
 

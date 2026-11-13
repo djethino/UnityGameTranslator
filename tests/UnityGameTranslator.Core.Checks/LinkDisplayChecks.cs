@@ -31,6 +31,8 @@ namespace UnityGameTranslator.Core.Checks
             WhenNothingIsLinked(check);
             WhatIsNeverWritten(check);
             TheOnlyWriter(check);
+            WhatTheConsumersRead(check);
+            TheDoorsSayWhatMoved(check);
             WhatItCosts(check);
         }
 
@@ -216,6 +218,84 @@ namespace UnityGameTranslator.Core.Checks
             var ancestor = new LineSet();
             foreach (var kvp in loaded) ancestor[kvp.Key] = kvp.Value.Clone(false);
             check(ancestor.Values.All(l => l.ShownText == null), "an ancestor holds none", "it is compared with what the file holds");
+        }
+
+        /// <summary>
+        /// The doors of TranslatorCore cannot be linked (they read the game's state), so what they must do is read
+        /// from their source: every way a line of the game changes says so to LinkIndex, and the index of OUR output is
+        /// fed with what is shown, never with the words of the file.
+        /// </summary>
+        private static void TheDoorsSayWhatMoved(Action<bool, string, string> check)
+        {
+            string core = FindCoreFolder();
+            if (core == null) return;
+            string source = File.ReadAllText(Path.Combine(core, "TranslatorCore.cs")).Replace("\r\n", "\n");
+
+            check(Regex.Matches(source, @"Links\.Rebuild\(TranslationCache\)").Count >= 2,
+                "a file loaded and a cache replaced (merge, download) are read again as a whole",
+                "the two ways the whole set of lines changes");
+            check(Regex.Matches(source, @"LineChangedForLinks\(").Count >= 5,
+                "an editor save, a retranslation taken out and put back, and a line that arrives each tell the index",
+                "a term whose writing changes must change the sentences that read it, whichever door changed it");
+            var fedWithWords = Regex.Matches(source, @"IndexTranslatedValue\([^;\n]*\.Value(\.Value)?,\s*ownUi: false\)");
+            check(fedWithWords.Count == 0,
+                "the index of OUR output is fed with what is shown, never with the file's words",
+                "otherwise a shown sentence read back by the game would be taken for fresh game text");
+            string fonts = File.ReadAllText(Path.Combine(core, "FontManager.cs"));
+            check(!Regex.IsMatch(fonts, @"entry\.Value\??\.Value\b"),
+                "the glyphs a font must cover are those of the shown texts", "a term's writing is on screen and in no other line of the file");
+        }
+
+        private static void WhatTheConsumersRead(Action<bool, string, string> check)
+        {
+            var store = Coins();
+            new LinkIndex(Upper, Lower).Rebuild(store);
+            string key = "Not enough Star Coins!";
+            string shown = store[key].ShownText;
+
+            // The ladder answers with what the player reads, never with the marker.
+            var found = TextGate.Lookup(key, false, store, false, null, null);
+            check(found.Outcome == GateOutcome.Hit && found.Value == shown,
+                "the lookup answers a sentence with what it shows",
+                "an answer with the marker in it would put brackets on the screen");
+
+            // Our own output coming back is recognised: it is the shown text that is on screen.
+            var readback = new ReadbackIndex();
+            foreach (var kvp in store) readback.Index(kvp.Key, kvp.Value.ShownOrValue, false, false);
+            check(readback.IsAlreadyTarget(shown, shown, false),
+                "what a sentence shows is recognised as OUR output when the game reads it back",
+                "indexed by its words, it would look like fresh game text: sent to the model, filed under a French key, published");
+            var wrong = new ReadbackIndex();
+            foreach (var kvp in store) wrong.Index(kvp.Key, kvp.Value.Value, false, false);
+            check(!wrong.IsAlreadyTarget(shown, shown, false),
+                "(and indexed by its words it is NOT — the check can fail)", "the defect this guards against");
+
+            // Patterns: a sentence with a number slot and a link answers with the term written.
+            var withSlot = new Dictionary<string, TranslationEntry>
+            {
+                ["Star Coin"] = Line("Pièce d'étoile", "V", Forms("f1", "pièces d'étoile")),
+                ["Coins: [!v*0]"] = Line("[!v*0] [!g*0]", "A", Links(Link("Star Coin", "f1", was: "x"))),
+            };
+            new LinkIndex(Upper, Lower).Rebuild(withSlot);
+            var patterns = new PatternIndex();
+            patterns.Rebuild(withSlot);
+            check(patterns.Match("Coins: 12") == "12 pièces d'étoile",
+                "a pattern answers with the term written", "the pattern index reads what is shown");
+
+            // The reload's safety net: a text still on screen from the file just replaced is recognised.
+            var outgoing = new Dictionary<string, TranslationEntry>(store);
+            var snapshot = new StaleSnapshot();
+            snapshot.Take(outgoing, false);
+            var now = new Dictionary<string, TranslationEntry>
+            {
+                [key] = Line("Plus de [!g*0] !", "H", Links(Link("Star Coin", "f1", was: "x"))),
+                ["Star Coin"] = store["Star Coin"],
+            };
+            new LinkIndex(Upper, Lower).Rebuild(now);
+            var stale = snapshot.Resolve(shown, shown, now, false);
+            check(stale.Kind == StaleKind.Refreshed && stale.NewText == "Plus de pièces d'étoile !",
+                "a text still on screen from the file just replaced is refreshed from what the new file shows",
+                "the old text on screen is the SHOWN one; the snapshot of the marker would never match it");
         }
 
         private static void TheOnlyWriter(Action<bool, string, string> check)

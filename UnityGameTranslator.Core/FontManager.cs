@@ -672,8 +672,9 @@ namespace UnityGameTranslator.Core
             // one used to give up the whole pre-warm without a word.
             foreach (var entry in TranslatorCore.TranslationLines())
             {
-                if (entry.Value?.Value != null && entry.Value.Value != entry.Key)
-                    foreach (char c in entry.Value.Value)
+                // What the player READS (a sentence that cites a term shows the term's writing).
+                if (entry.Value?.ShownOrValue != null && entry.Value.ShownOrValue != entry.Key)
+                    foreach (char c in entry.Value.ShownOrValue)
                         if (c > 31 && (excluded == null || !excluded.Contains(c))) cacheChars.Add(c);
             }
 
@@ -713,8 +714,8 @@ namespace UnityGameTranslator.Core
                 // A copy taken under the cache's lock (see TranslatorCore.TranslationLines).
                 foreach (var entry in TranslatorCore.TranslationLines())
                 {
-                    if (entry.Value?.Value != null)
-                        foreach (char c in entry.Value.Value)
+                    if (entry.Value?.ShownOrValue != null)
+                        foreach (char c in entry.Value.ShownOrValue)
                             if (c > 31 && (excluded == null || !excluded.Contains(c))) cloneChars.Add(c);
                 }
 
@@ -4908,9 +4909,9 @@ namespace UnityGameTranslator.Core
                             int totalChecked = 0, excludedCount = 0;
                             foreach (var entry in TranslatorCore.TranslationCache)
                             {
-                                if (entry.Value?.Value != null)
+                                if (entry.Value?.ShownOrValue != null)
                                 {
-                                    foreach (char c in entry.Value.Value)
+                                    foreach (char c in entry.Value.ShownOrValue)
                                     {
                                         if (c > 31 && !excludedSet.Contains(c))
                                         {
@@ -5800,7 +5801,7 @@ namespace UnityGameTranslator.Core
             foreach (var entry in TranslatorCore.TranslationLines())
             {
                 Add(entry.Key);
-                Add(entry.Value?.Value);
+                Add(entry.Value?.ShownOrValue);
             }
             return chars.Count;
         }

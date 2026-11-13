@@ -179,7 +179,7 @@ namespace UnityGameTranslator.Core
             {
                 if (cachedEntry.Value != normalizedOriginal && !cachedEntry.IsHumanEmpty && cachedEntry.Tag != "S")
                 {
-                    translation = cachedEntry.Value;
+                    translation = cachedEntry.ShownOrValue;
                     if (ctx.Debug)
                         host.Debug("[Worker] Cache hit for normalized text, skipping AI");
 

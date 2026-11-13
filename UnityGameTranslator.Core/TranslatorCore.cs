@@ -956,6 +956,31 @@ namespace UnityGameTranslator.Core
             => _readback.SourceOf(text, Config != null && Config.normalize_numbers);
 
         /// <inheritdoc cref="ReadbackIndex.Index"/>
+        /// <summary>
+        /// What the sentences that cite a term show (Engine/LinkIndex). Worked out when a file loads and
+        /// when a line changes — <see cref="LineChangedForLinks"/> — never at a lookup.
+        /// </summary>
+        internal static readonly LinkIndex Links = new LinkIndex(
+            TextShaping.UnicodeInfo.UpperFirst, TextShaping.UnicodeInfo.LowerFirst, line => Adapter?.LogInfo(line));
+
+        /// <summary>
+        /// A line of the game's translation was added, edited, replaced or removed: the sentences that read it
+        /// are read again, and what they now show goes into the index of our own output and to the screen by
+        /// the event a translation that changes already uses (<see cref="PendingVisualRefresh"/>).
+        /// Under the cache's lock, like every write to the cache. Free for a file with no link.
+        /// </summary>
+        internal static void LineChangedForLinks(string key)
+        {
+            List<string> moved;
+            lock (lockObj) { moved = Links.LineChanged(TranslationCache, key); }
+            if (moved.Count == 0) return;
+            foreach (string movedKey in moved)
+                if (TranslationCache.TryGetValue(movedKey, out var line))
+                    IndexTranslatedValue(movedKey, line.ShownOrValue, ownUi: false);
+            BuildPatternEntries();
+            PendingVisualRefresh = true;
+        }
+
         private static void IndexTranslatedValue(string key, string value, bool ownUi)
             => _readback.Index(key, value, ownUi, Config != null && Config.normalize_numbers);
 
@@ -3276,8 +3301,11 @@ namespace UnityGameTranslator.Core
                 // Values must be normalized the same way as incoming text in TranslateTextWithTracking
                 // ALSO trim trailing whitespace/newlines because TMP often strips them when displaying
                 _readback.ClearGame();
+                // 🔴 What the sentences that cite a term SHOW is worked out here, once, BEFORE the reverse
+                // index is built from it: our own output coming back is the shown text, never the marker.
+                Links.Rebuild(TranslationCache);
                 foreach (var kv in TranslationCache)
-                    IndexTranslatedValue(kv.Key, kv.Value.Value, ownUi: false);
+                    IndexTranslatedValue(kv.Key, kv.Value.ShownOrValue, ownUi: false);
                 // The interface's, into ITS OWN index — never the game's. LoadModUiCache fills it
                 // too; doing it again here is free and keeps a reload of the game's file from
                 // leaving the interface unrecognisable to itself.
@@ -4288,6 +4316,7 @@ namespace UnityGameTranslator.Core
                 TranslationCache.Clear();
                 foreach (var kvp in merged)
                     TranslationCache[kvp.Key] = kvp.Value;
+                Links.Rebuild(TranslationCache);
                 ContentChanged();
             }
         }
@@ -4357,7 +4386,8 @@ namespace UnityGameTranslator.Core
 
             // Reverse cache sync so the new value isn't detected as untranslated text. The GAME's:
             // this door only ever writes the game's lines (it refuses an interface key above).
-            IndexTranslatedValue(key, newValue, ownUi: false);
+            LineChangedForLinks(key);
+            IndexTranslatedValue(key, TranslationCache.TryGetValue(key, out var written) ? written.ShownOrValue : newValue, ownUi: false);
 
             if (key.Contains(PlaceholderPrefix))
                 BuildPatternEntries();
@@ -4545,6 +4575,7 @@ namespace UnityGameTranslator.Core
                     if (!isOwnUI) ContentChanged();
                 }
             }
+            if (storeResult && !isOwnUI) LineChangedForLinks(key);
 
             if (storeResult && key.Contains(PlaceholderPrefix))
                 BuildPatternEntries();
@@ -4728,6 +4759,7 @@ namespace UnityGameTranslator.Core
                 else ContentChanged();
             }
 
+            if (!request.IsOwnUI) LineChangedForLinks(request.Key);
             if (!request.IsOwnUI && request.Key.Contains(PlaceholderPrefix))
                 BuildPatternEntries();
         }
@@ -6372,6 +6404,8 @@ namespace UnityGameTranslator.Core
                 {
                     cacheModified = true;
                     ContentChanged();
+                    // A new line may be a term that sentences cite and were waiting for.
+                    LineChangedForLinks(normalizedKey);
                     if (firstGameLine) SettleTargetLanguageOnFirstLine();
 
                     // The running figure the screens show between two writes; the file recounts.
@@ -6460,7 +6494,7 @@ namespace UnityGameTranslator.Core
                 var entry = kv.Value;
                 if (entry == null || entry.IsEmpty || entry.Tag == "S")
                     continue;
-                if (entry.Value == translatedText || NormalizeForCacheLookup(entry.Value).TrimEnd() == norm)
+                if (entry.ShownOrValue == translatedText || NormalizeForCacheLookup(entry.ShownOrValue).TrimEnd() == norm)
                     return kv.Key;
             }
             return null;

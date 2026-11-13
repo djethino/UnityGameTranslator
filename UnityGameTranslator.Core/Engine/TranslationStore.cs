@@ -128,6 +128,9 @@ namespace UnityGameTranslator.Core
         /// the file's spaces and line breaks (the document is written whole, indented like every save).
         /// A name this mod writes itself is never overwritten from here.
         /// </summary>
+        /// <summary>The file carried the game's lists (<c>_lists</c>): what stamps it as a file of the format 2 whatever its lines hold.</summary>
+        public bool HoldsGameLists => _otherMetadata != null && _otherMetadata.ContainsKey("_lists");
+
         public void WriteOtherMetadataInto(JObject output)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));

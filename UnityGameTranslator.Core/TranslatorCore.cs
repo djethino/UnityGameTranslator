@@ -7195,6 +7195,13 @@ namespace UnityGameTranslator.Core
             return output;
         }
 
+        /// <summary>The lines that hold a field of the format 2, as the socle reads them — what the stamp is judged on.</summary>
+        private static IEnumerable<TranslationLine> LinesWithFields(Dictionary<string, TranslationEntry> lines)
+        {
+            foreach (var line in lines.Values)
+                if (line.Fields != null) yield return line.ToLine();
+        }
+
         /// <summary>The document and the snapshot, under <c>lockObj</c>. Null when it could not be built — said, and the flag kept.</summary>
         private static PreparedSave PrepareSave()
         {
@@ -7225,7 +7232,7 @@ namespace UnityGameTranslator.Core
                 var output = new JObject();
 
                 // Metadata
-                output["_engine_version"] = CurrentEngineVersion;
+                output["_engine_version"] = CurrentEngineVersion;   // the stamp is set below, once the lines are copied (position kept)
                 WriteIdentityInto(output);
 
                 // _source (hash, main_hash, site_id), _forked_from, _local_changes — the stamps
@@ -7251,6 +7258,11 @@ namespace UnityGameTranslator.Core
                 var lines = new Dictionary<string, TranslationEntry>(TranslationCache.Count);
                 foreach (var kvp in TranslationCache)
                     lines[kvp.Key] = kvp.Value.Clone();
+
+                // 🔴 The format a file is STAMPED with is that of what it CONTAINS (Common.TranslationFormat.OfContent),
+                // never the format this mod speaks: stamping Current would mark every file of the format 1 as 2 the
+                // day Current moves, and close it to every older mod for nothing.
+                output["_engine_version"] = TranslationFormat.OfContent(Store.HoldsGameLists, LinesWithFields(lines));
 
                 // Cleared at the snapshot, not at the write: a change made while the file is
                 // being written is a change the file does not hold, and the next tick must save.

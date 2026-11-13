@@ -39,6 +39,8 @@ namespace UnityGameTranslator.Core.Checks
             TheCountOfChanges(check);
             WhenALineIsCopied(check);
             WhenAFieldIsMalformed(check);
+            TheStampIsOfTheContent(check);
+            LineEndingsAreTheSocles(check);
             WhenAFileIsMergedWithItself(check);
             WhenTheSocleSettlesAFieldsOfALine(check);
             TheKeptHash(check);
@@ -135,7 +137,7 @@ namespace UnityGameTranslator.Core.Checks
                 if (backfillMissingIndices) read.AssignMissingIndices();
 
                 var output = new JObject();
-                output["_engine_version"] = file.EngineVersion;
+                output["_engine_version"] = 1;   // the stamp is of the CONTENT, set once the lines are known (below)
                 output["_uuid"] = store.Uuid;
                 if (file.SourceLanguage != null) output["_source_language"] = file.SourceLanguage;
                 if (file.TargetLanguage != null) output["_target_language"] = file.TargetLanguage;
@@ -146,6 +148,8 @@ namespace UnityGameTranslator.Core.Checks
                 var lines = new Dictionary<string, TranslationEntry>();
                 foreach (var kvp in read.Entries) lines[kvp.Key] = kvp.Value.Clone();
                 TranslationFileEntries.WriteInto(output, lines);
+                output["_engine_version"] = TranslationFormat.OfContent(store.HoldsGameLists,
+                    lines.Values.Where(l => l.Fields != null).Select(l => l.ToLine()));
                 return Text(output);
             }
             finally
@@ -452,6 +456,49 @@ namespace UnityGameTranslator.Core.Checks
                 check(threw, "a field of the wrong shape is refused, not dropped: " + line,
                     "the loader sets such a file aside; a reader that drops the field would write the file back without it");
             }
+        }
+
+        private static void TheStampIsOfTheContent(Action<bool, string, string> check)
+        {
+            // A file of the format 1 is stamped 1 whatever this mod speaks; one holding a field or the game's lists, 2.
+            var v1 = Text(new JObject { ["_engine_version"] = 1, ["_uuid"] = "u", ["Play"] = new JObject { ["v"] = "Jouer", ["t"] = "A" } });
+            check(JObject.Parse(LoadThenSave(v1))["_engine_version"].Value<int>() == 1,
+                "a file with no field of the format 2 is stamped 1", "stamping what the mod speaks would close every v1 file to older mods for nothing");
+
+            var withMarkerOnly = Text(new JObject { ["_engine_version"] = 1, ["_uuid"] = "u",
+                ["Press [!g*0]"] = new JObject { ["v"] = "Touche [!g*0]", ["t"] = "A" } });
+            check(JObject.Parse(LoadThenSave(withMarkerOnly))["_engine_version"].Value<int>() == 1,
+                "a marker in the text with no link is the game's own text: still 1", "the marker is no evidence");
+
+            var withLists = Text(new JObject { ["_engine_version"] = 2, ["_uuid"] = "u", ["_lists"] = new JObject { ["a"] = new JObject() },
+                ["Play"] = new JObject { ["v"] = "Jouer", ["t"] = "A" } });
+            check(JObject.Parse(LoadThenSave(withLists))["_engine_version"].Value<int>() == 2,
+                "a file holding the game's lists is stamped 2", "the lists are of the format 2");
+
+            check(JObject.Parse(LoadThenSave(Text(Format2File())))["_engine_version"].Value<int>() == 2,
+                "a file holding a field is stamped 2", "the fixture holds all of them");
+
+            var lostItsLast = Format2File(f => { f.Remove("_lists"); f.Remove("_future_thing"); foreach (var p in f.Properties().ToList()) if (p.Value is JObject o) foreach (var k in new[] { "term", "forms", "use", "class", "oracle", "links", "unlinked" }) o.Remove(k); });
+            check(JObject.Parse(LoadThenSave(Text(lostItsLast)))["_engine_version"].Value<int>() == 1,
+                "a file that loses its last field of the format 2 is a file of the format 1 again", "the stamp follows the content, both ways");
+
+            string core = Find("UnityGameTranslator.Core", "TranslatorCore.cs");
+            check(core != null && File.ReadAllText(core).Contains("TranslationFormat.OfContent(Store.HoldsGameLists"),
+                "the mod's own save stamps by content", "TranslatorCore is not linked here: its source is read");
+        }
+
+        private static void LineEndingsAreTheSocles(Action<bool, string, string> check)
+        {
+            check(TextNormalization.NormalizeLineEndings("a\r\nb\rc\nd") == LineEndings.ToLf("a\r\nb\rc\nd")
+                  && TextNormalization.NormalizeLineEndings(null) == null && TextNormalization.NormalizeLineEndings("") == "",
+                "the mod's line-ending rule is the socle's", "written once");
+
+            var line = TranslationFileEntries.ReadLine(JToken.Parse(
+                "{\"v\":\"a\",\"t\":\"A\",\"forms\":{\"f1\":\"x\\r\\ny\"},\"links\":[{\"to\":\"K\\r\\nk\",\"by\":\"A\",\"was\":\"w\\rz\",\"own\":\"o\\r\\np\"}],\"unlinked\":[{\"to\":\"U\\r\\nu\"}]}"), true, out _);
+            var fields = line.Fields;
+            check(fields.Forms[0].Value == "x\ny" && fields.Links[0].To == "K\nk" && fields.Links[0].Was == "w\nz"
+                  && fields.Links[0].Own == "o\np" && fields.Unlinked[0] == "U\nu",
+                "every text of a line reads with LF alone, the format 2's included", "a CR kept in a link's words is a second hash for one text");
         }
 
         private static void WhenAFileIsMergedWithItself(Action<bool, string, string> check)

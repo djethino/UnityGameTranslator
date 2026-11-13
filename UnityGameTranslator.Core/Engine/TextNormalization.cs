@@ -192,12 +192,9 @@ namespace UnityGameTranslator.Core
         /// </summary>
         public static string NormalizeLineEndings(string text)
         {
-            if (string.IsNullOrEmpty(text))
-                return text;
-
-            // Order is important: first \r\n, then \r
-            // Otherwise \r\n would become \n\n
-            return text.Replace("\r\n", "\n").Replace("\r", "\n");
+            // The rule is the socle's, written once (Common.LineEndings): the mod, the Manager and the
+            // site no longer keep a copy each. The name stays for its callers.
+            return Common.LineEndings.ToLf(text);
         }
 
         public static string ExtractNumbersToPlaceholders(string text, out List<string> extractedNumbers)

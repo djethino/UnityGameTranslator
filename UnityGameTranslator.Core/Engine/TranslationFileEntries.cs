@@ -375,7 +375,7 @@ namespace UnityGameTranslator.Core
             foreach (var p in obj.Properties())
             {
                 if (p.Value.Type != JTokenType.String) throw Malformed(name, "an object of texts");
-                list.Add(new KeyValuePair<string, string>(p.Name, TextNormalization.NormalizeLineEndings(p.Value.Value<string>())));
+                list.Add(new KeyValuePair<string, string>(p.Name, LineEndings.ToLf(p.Value.Value<string>())));
             }
             return list;
         }
@@ -391,7 +391,8 @@ namespace UnityGameTranslator.Core
         {
             if (!obj.TryGetValue(name, out var token)) return null;
             if (token.Type != JTokenType.String) throw Malformed(name, "a string");
-            return token.Value<string>();
+            // LF alone in every text a line holds, the link's own words included (Common.LineEndings).
+            return LineEndings.ToLf(token.Value<string>());
         }
 
         private static FormatException Malformed(string field, string expected) =>

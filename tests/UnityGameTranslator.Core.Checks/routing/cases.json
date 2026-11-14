@@ -1244,6 +1244,19 @@
     {"id": "composed/pieces-joined-by-tags-alone-get-the-space-the-target-language-writes", "why": "the source writes its words with nothing between them and the target spaces them, measured on the file itself (twelve entries, every one with a space in its translation and none in its key: far more than chance): the join of two translated pieces gets the space, after the closing tags", "file": {"木剑": "Épée en bois", "铁盾": "Bouclier de fer", "金币": "Pièce d'or", "石头": "Pierre grise", "银剑": "Épée en argent", "铜盾": "Bouclier de cuivre", "玉佩": "Pendentif de jade", "铁锤": "Marteau de fer", "木盾": "Bouclier en bois", "布衣": "Habit de tissu", "草药": "Herbe médicinale", "皮甲": "Armure de cuir"}, "steps": [{"f": 1, "t": 0.0, "write": "<b>木剑</b><i>铁盾</i>", "shows": "<b>Épée en bois</b> <i>Bouclier de fer</i>"}], "queued": []},
     {"id": "composed/two-ideographic-pieces-touching-are-not-joined", "why": "a script that writes no space has break opportunities between its letters, so two entries may sit side by side with a legal cut between them; their translations are still not joined — which comes first in the target language is not known", "file": {"木剑": "Épée", "铁盾": "Bouclier"}, "steps": [{"f": 1, "t": 0.0, "write": "木剑铁盾", "shows": "木剑铁盾"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["木剑铁盾"]},
     {"id": "composed/a-piece-with-a-number-gets-the-number-of-its-place-in-the-line", "why": "each piece's own slot is `[!v*0]`; in the line they are the first and the second number, and the translation of each piece is given the number of its place", "file": {"Gold: [!v*0]": "Or : [!v*0]", "Silver: [!v*0]": "Argent : [!v*0]"}, "steps": [{"f": 1, "t": 0.0, "write": "Gold: 5 | Silver: 7", "shows": "Or : 5 | Argent : 7"}], "queued": []},
-    {"id": "composed/a-file-too-thin-to-say-how-the-language-spaces-leaves-the-glue-as-it-is", "why": "the same join as the case above, in a file of two entries: one line that says the target spaces what the source glues is not a language — nothing is decided, and the glue stays as the game wrote it", "file": {"木剑": "Épée en bois", "铁盾": "Bouclier de fer"}, "steps": [{"f": 1, "t": 0.0, "write": "<b>木剑</b><i>铁盾</i>", "shows": "<b>Épée en bois</b><i>Bouclier de fer</i>"}], "queued": []}
+    {"id": "composed/a-file-too-thin-to-say-how-the-language-spaces-leaves-the-glue-as-it-is", "why": "the same join as the case above, in a file of two entries: one line that says the target spaces what the source glues is not a language — nothing is decided, and the glue stays as the game wrote it", "file": {"木剑": "Épée en bois", "铁盾": "Bouclier de fer"}, "steps": [{"f": 1, "t": 0.0, "write": "<b>木剑</b><i>铁盾</i>", "shows": "<b>Épée en bois</b><i>Bouclier de fer</i>"}], "queued": []},
+    {
+      "id": "reveal/a-word-typed-inside-a-tag-is-one-text-growing",
+      "why": "a game typing a word in italics writes the whole tag at each frame, so the raw text never starts with the previous one: each frame was read as a new text, held alone, settled and sent as a fragment. Shown, it is the same text growing — sent once, whole, when it stops",
+      "file": {},
+      "steps": [
+        { "f": 1, "t": 0.00, "write": "Open the <i>d</i>", "shows": "Open the <i>d</i>" },
+        { "f": 2, "t": 0.04, "write": "Open the <i>do</i>", "shows": "Open the <i>do</i>" },
+        { "f": 3, "t": 0.08, "write": "Open the <i>doo</i>", "shows": "Open the <i>doo</i>" },
+        { "f": 4, "t": 0.12, "write": "Open the <i>door</i>", "shows": "Open the <i>door</i>" },
+        { "f": 60, "t": 1.50, "tick": true }
+      ],
+      "queued": [ "Open the <i>door</i>" ]
+    }
   ]
 }

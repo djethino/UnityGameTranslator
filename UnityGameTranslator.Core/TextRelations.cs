@@ -54,6 +54,23 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>
+        /// Growth of what the text SHOWS: <see cref="Grows"/>, or the text without its markup growing.
+        ///
+        /// 🔴 **A reveal can grow inside a tag.** A game typing a word in italics writes the whole tag at each frame —
+        /// `…items &lt;i&gt;c&lt;/i&gt;`, then `…items &lt;i&gt;cu&lt;/i&gt;` — so the raw string never starts with the
+        /// previous one, and each frame was read as a new text: held alone, settled, and sent as a fragment. Shown, it is
+        /// the same text growing. Only for asking whether a REVEAL goes on; concatenation (a delta cut from the raw text)
+        /// keeps asking <see cref="Grows"/>, since a delta needs the raw prefix.
+        /// </summary>
+        public static bool GrowsShown(string previous, string current)
+        {
+            if (Grows(previous, current)) return true;
+            if (previous.IndexOf('<') < 0 && current.IndexOf('<') < 0) return false;
+            string before = Markup.Strip(previous), after = Markup.Strip(current);
+            return after.Length > before.Length && after.StartsWith(before, StringComparison.Ordinal);
+        }
+
+        /// <summary>
         /// Growth that looks like **procedural assembly**: the appended part carries something
         /// other than layout whitespace.
         ///

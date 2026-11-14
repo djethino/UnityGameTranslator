@@ -69,7 +69,7 @@ namespace UnityGameTranslator.Core.Checks
                 "a caller of a method that no longer holds anything would compile and say nothing");
             if (note == null) return;
 
-            check(note.Contains("TextRelations.Grows(state.TypewritingText, currentText)", StringComparison.Ordinal),
+            check(note.Contains("TextRelations.GrowsShown(state.TypewritingText, currentText)", StringComparison.Ordinal),
                 "it holds only what has GROWN past what it was holding",
                 "a text unrelated to the reveal must not become the reveal");
 

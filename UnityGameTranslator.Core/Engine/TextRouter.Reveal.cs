@@ -69,7 +69,7 @@ namespace UnityGameTranslator.Core
             // returns before the reveal sees it: told only of growth, the reveal kept an earlier
             // frame and sent it when the walk ended (measured: `power<color…>.</color>`, a fragment,
             // at every showing of a known sentence).
-            bool grows = TextRelations.Grows(state.TypewritingText, currentText);
+            bool grows = TextRelations.GrowsShown(state.TypewritingText, currentText);
             bool redressed = !grows && state.TypewritingText != currentText
                              && TextRelations.SameContent(state.TypewritingText, currentText);
             if (!grows && !redressed) return;
@@ -204,7 +204,7 @@ namespace UnityGameTranslator.Core
                 }
 
                 float elapsed = (now - state.TypewritingSince) * 1000f;
-                bool isGrowing = TextRelations.Grows(state.TypewritingText, newText);
+                bool isGrowing = TextRelations.GrowsShown(state.TypewritingText, newText);
 
                 // 🔴 **A text handed over, then another write: this is where a head is told from a
                 // whole text** (TextRouter.Heads). Held as a head, it either goes on — the finding

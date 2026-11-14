@@ -454,13 +454,19 @@ namespace UnityGameTranslator.Core
             // 🔴 A text of several lines holding a line of ours, written whole: the game built it
             // from lines it read back and lines of its own. Looked up whole, it went to the model
             // with our lines in it (TextRouter.Lines) — only its own lines go.
-            if (!handledAsConcat && compId != -1 && textValue.IndexOf('\n') >= 0
-                && AssembleLines(compId, comp, textValue, isOwnUI, skipQueueing: true) is string byLines)
+            // ⚠ While a reveal is typing it, its LAST line is still being written: never looked up. The `I` of « I only hope… »
+            // was a known line and showed its translation for a frame, then the game typed on after it. It stays as written.
+            bool revealTyping = state != null && state.Mode == TextMode.Typewriter && !state.TypewritingQueued && state.TypewritingGrew
+                                && state.TypewritingText != null && TextRelations.GrowsShown(state.TypewritingText, textValue);
+            int typing = revealTyping && !textValue.EndsWith("\n", StringComparison.Ordinal) ? textValue.LastIndexOf('\n') + 1 : textValue.Length;
+            string settledLines = textValue.Substring(0, typing);
+            if (!handledAsConcat && compId != -1 && settledLines.IndexOf('\n') >= 0
+                && AssembleLines(compId, comp, settledLines, isOwnUI, skipQueueing: true) is string byLines)
             {
                 // What is known goes up now; the text itself is left to the reveal, which sends
                 // what is still unknown once it has settled — never a line still being written.
                 if (!isOwnUI) IsTypewritingInProgress(compId, preTranslateText, comp);
-                textValue = byLines;
+                textValue = byLines + textValue.Substring(typing);
                 handledAsConcat = true;
             }
 

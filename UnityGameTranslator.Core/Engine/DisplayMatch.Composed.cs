@@ -178,8 +178,15 @@ namespace UnityGameTranslator.Core
             //
             // 🔴 **It DECIDES only on evidence, and abstains (0 = leave the glue as the game wrote it) otherwise.** A file
             // of three lines is not a language: a majority counts when it exceeds what chance would give by two standard
-            // deviations of a fair coin (a margin of 2·√n over the n lines that say anything) — the convention of a sign
-            // test, no constant of ours. 1 against 0, 4 against 0, 3 against 2 abstain; 9 against 0 decides.
+            // deviations of a fair coin (a margin of 2·√n over the n lines that say anything). 1 against 0, 4 against 0,
+            // 3 against 2 abstain; 9 against 0 decides.
+            //
+            // ⚠ **Where the « two » comes from: a CHOICE, not a measure.** It is the usual confidence of a sign test (about
+            // 95 %), taken by the author of this port. The prototype never measured it: it only compared the two counts
+            // (`toTarget > toSource`) and the ratio of spaced keys to spaced values. What would change it: counting, on the
+            // cold files of the games at hand, the smallest number of lines at which the decision taken on that many lines
+            // is already the decision taken on the whole file — if that number is far above or below what 2·√n gives, the
+            // factor follows the measure. Until then it only decides where a coin would also have decided.
             if (Decisive(_toTarget, _toSource) && _keysSpaced * 2 < _valuesSpaced) return 1;
             if (Decisive(_toSource, _toTarget) && _valuesSpaced * 2 < _keysSpaced) return -1;
             return 0;

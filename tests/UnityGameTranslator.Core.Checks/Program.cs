@@ -163,6 +163,7 @@ namespace UnityGameTranslator.Core.Checks
         private static void WhatWaitsForABackend()
         {
             Section("What a text is refused for, at the door and at the store", TextAdmissionChecks.Run);
+            Section("Whether a text may be asked of the backend, and why not", AiRefusalChecks.Run);
             Section("The translation queue, across a whole sequence", TranslationQueueChecks.Run);
             Section("One item through the worker, in order", TranslationWorkerChecks.Run);
             Section("A text asked for and never answered", OwedTextChecks.Run);

@@ -4708,7 +4708,9 @@ namespace UnityGameTranslator.Core
             // Asked before anything is removed, and not left to the queue: capture-only mode DOES
             // accept a queued text, and would store this line as an empty human entry — the line
             // would come back blank, from a button that promised a better translation.
-            if (!Config.IsTranslationEnabled)
+            // (The same decision as every button that asks the AI: Engine/AiRefusal. Only the switch is refused HERE, before the request is
+            // recorded; every other refusal is met by the queue below, which puts the line back and tells whoever waits, the browser included.)
+            if (WhyNotAsk(key, isOwnUI: false, needsAnswer: true, explicitRequest: true) == AiRefusal.Off)
             {
                 Adapter?.LogWarning("[Retranslate] Refused: translation is switched off");
                 return false;
@@ -6741,28 +6743,24 @@ namespace UnityGameTranslator.Core
         /// </summary>
         public static bool QueueForTranslation(string text, object component = null, bool isOwnUI = false)
         {
-            // Capture-only mode needs the queue too: entries are stored as
-            // H+empty by the worker without any backend call
-            if (!Config.IsTranslationEnabled && !Config.capture_keys_only) return false;
-
-            // 🔴 **This file is not in the language its lineage was published in.** Writing more in
-            // the file's language grows something that can never be published; writing in the
-            // lineage's puts two languages in one file. There is no safe answer, so nothing new is
-            // made — while everything the file already holds goes on being applied, so the game
-            // stays translated and playable.
+            // WHETHER the text may be asked at all is ONE decision (Engine/AiRefusal, read by every button that asks the AI too); what is said
+            // about a refusal, once per text, and the tally of what this door met stay here, with the log.
             //
-            // ⚠ At the single door rather than in the worker: refusing here also stops the capture
-            // mode, which would otherwise fill the file with keys belonging to neither language.
-            if (LanguageConflict != null)
+            // Capture-only mode needs the queue too: entries are stored as H+empty by the worker without any backend call.
+            //
+            // 🔴 **A file not in the language its lineage was published in.** Writing more in the file's language grows something that can never
+            // be published; writing in the lineage's puts two languages in one file. There is no safe answer, so nothing new is made — while
+            // everything the file already holds goes on being applied, so the game stays translated and playable.
+            //
+            // ⚠ At the single door rather than in the worker: refusing here also stops the capture mode, which would otherwise fill the file
+            // with keys belonging to neither language. Google/DeepL require online mode.
+            var why = WhyNotAsk(text, isOwnUI, needsAnswer: false, explicitRequest: false);
+            if (AiAsk.IsStateRefusal(why))
             {
-                if (_languages.ShouldSayRefusal())
+                if (why == AiRefusal.LanguageConflict && _languages.ShouldSayRefusal())
                     Adapter?.LogWarning($"[Languages] Not translating: {LanguageConflict}");
                 return false;
             }
-
-            // Google/DeepL require online mode
-            if (Config.ActiveBackendRequiresOnline && !Config.online_mode) return false;
-            if (string.IsNullOrEmpty(text)) return false;
 
             // ⚠ Counted BEFORE the refusals below, so the tally covers every text this door meets
             // rather than only the ones it lets through. See NotePrivateUseShare.
@@ -6770,8 +6768,7 @@ namespace UnityGameTranslator.Core
 
             // What the TEXT is refused for — one rule with the replay and every engine
             // (Engine/TextAdmission). What is said about a refusal stays here, with the log.
-            var admission = TextAdmission.ForQueue(text, isOwnUI, _admissionFacts);
-            if (admission == Admission.PresentationForms)
+            if (why == AiRefusal.PresentationForms)
             {
                 // The second way in (a game shipping its own shaping) is a real source this project
                 // cannot translate yet: logged so the limitation is visible instead of silent.
@@ -6779,7 +6776,7 @@ namespace UnityGameTranslator.Core
                     LogWarning($"[Queue] Refused presentation-form text as a source key (own composed output, or a game already shipping shaped RTL — not translatable yet): '{(text.Length > 40 ? text.Substring(0, 40) + "…" : text)}'");
                 return false;
             }
-            if (admission == Admission.TooLong)
+            if (why == AiRefusal.TooLong)
             {
                 // Once per text: this runs on every scan, and a warning repeated forever is noise.
                 // Silence would be worse — a line that never gets translated has to say why.
@@ -6787,7 +6784,7 @@ namespace UnityGameTranslator.Core
                     Adapter?.LogWarning($"[Queue] Text too long ({text.Length} chars, limit {Limits.AiTextLength}), left untranslated");
                 return false;
             }
-            if (admission != Admission.Admitted) return false;
+            if (why != AiRefusal.None) return false;
 
             // 🔴 The server has stopped answering. Nothing new goes in — a queue filling behind a
             // dead server is work nobody will get, and every entry would carry its own notice — but
@@ -6809,6 +6806,26 @@ namespace UnityGameTranslator.Core
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Whether this text may be asked of the translation backend NOW, and why not (<see cref="AiAsk.Why"/>, handed the mod's state).
+        /// Read by the queue's door, by the door of a retranslation and by every button that asks the AI, so a button that cannot succeed says so
+        /// before the click.
+        /// </summary>
+        /// <param name="needsAnswer">The caller waits for an answer (a retranslation): switched off refuses even in capture-only mode.</param>
+        /// <param name="explicitRequest">A person asked for this very text: what the session gave up is asked again.</param>
+        public static AiRefusal WhyNotAsk(string text, bool isOwnUI, bool needsAnswer, bool explicitRequest)
+        {
+            var state = new AiAskState
+            {
+                TranslationEnabled = Config != null && Config.IsTranslationEnabled,
+                CaptureKeysOnly = Config != null && Config.capture_keys_only,
+                LanguageConflict = LanguageConflict != null,
+                BackendRequiresOnline = Config != null && Config.ActiveBackendRequiresOnline,
+                OnlineMode = Config != null && Config.online_mode,
+            };
+            return AiAsk.Why(state, needsAnswer, text, isOwnUI, explicitRequest, _admissionFacts);
         }
 
         /// <summary>

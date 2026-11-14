@@ -113,7 +113,9 @@ namespace UnityGameTranslator.Core.Checks
 
             // The queue and the store ask the one rule (Engine/TextAdmission) — which the corpus
             // replays through the same door (`template/…` cases); here, only that they ask it.
-            check(queueing.Contains("TextAdmission.ForQueue(", StringComparison.Ordinal),
+            // The queue asks it through the ONE decision of whether a text may be asked (Engine/AiRefusal), which asks the rule about the text itself.
+            string asking = System.IO.File.ReadAllText(FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "Engine", "AiRefusal.cs")));
+            check(queueing.Contains("WhyNotAsk(", StringComparison.Ordinal) && asking.Contains("TextAdmission.ForQueue(", StringComparison.Ordinal),
                 "a template is never queued",
                 "queued, it costs a call and shows a notice saying a translation is running on a line the player can see is done");
 

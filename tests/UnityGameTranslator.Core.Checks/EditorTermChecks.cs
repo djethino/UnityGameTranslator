@@ -71,10 +71,21 @@ namespace UnityGameTranslator.Core.Checks
                 ("edit.form_to_redo", EditorTermWords.FormToRedo), ("edit.problem_empty_word", EditorTermWords.ProblemEmptyWord),
                 ("edit.problem_empty_form", EditorTermWords.ProblemEmptyForm), ("edit.problem_marker", EditorTermWords.ProblemMarker),
                 ("edit.problem_slot_marker", EditorTermWords.ProblemSlotMarker),
-                ("placeholder.sequence_missing", EditorTermWords.PlaceholderSequenceMissing), ("placeholder.count", EditorTermWords.PlaceholderCount),
-                ("placeholder.invented", EditorTermWords.PlaceholderInvented),
+                ("placeholder.sequence_missing", PlaceholderFaultWords.SequenceMissing), ("placeholder.count", PlaceholderFaultWords.Count),
+                ("placeholder.invented", PlaceholderFaultWords.Invented),
             };
             var wrong = pairs.Where(p => Text(p.Item1) != p.Item2).Select(p => p.Item1).ToList();
+            // the row of a sentence and the Failures tab say a placeholder fault in the same words (the door they share), never the model's
+            string core = FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "TranslatorCore.cs"));
+            if (core != null)
+            {
+                string source = System.IO.File.ReadAllText(core);
+                int at = source.IndexOf("public static string ValidateEditedPlaceholders", StringComparison.Ordinal);
+                string body = at < 0 ? "" : source.Substring(at, Math.Min(1400, source.Length - at));
+                check(body.Contains("Placeholders.EditFaults(") && body.Contains("PlaceholderFaultWords.Say(") && !body.Contains("AcceptsEdit(source"),
+                    "what a person is told of a placeholder lost or invented in the row she types in is the site's sentence, from the socle's facts", "ValidateEditedPlaceholders says EditFaults through PlaceholderFaultWords");
+            }
+
             check(wrong.Count == 0, $"the {pairs.Length} sentences the term zone writes in code are the socle's, word for word" + (wrong.Count == 0 ? "" : "; differ: " + string.Join(", ", wrong)), "spec/wording.json");
         }
 
@@ -98,7 +109,7 @@ namespace UnityGameTranslator.Core.Checks
             term.SetForm("f2", "de la pièce [!L*kinds]");
             check(term.NoteOf("f2").Text == EditorTermWords.ProblemSlotMarker, "a slot in a form is another sentence", EditorTermWords.ProblemSlotMarker);
             term.SetForm("f2", "de la pièce [!v*0]");
-            check(term.NoteOf("f2").Text == EditorTermWords.PlaceholderInvented.Replace("{token}", "[!v*0]"), "a placeholder the source does not have is named", "[!v*0] is not in the source text");
+            check(term.NoteOf("f2").Text == PlaceholderFaultWords.Invented.Replace("{token}", "[!v*0]"), "a placeholder the source does not have is named", "[!v*0] is not in the source text");
 
             var leaving = Open("Star Coin", lines);
             bool nothing = !leaving.RefusesToLeave();
@@ -118,8 +129,8 @@ namespace UnityGameTranslator.Core.Checks
             var hit = Open("Hit [!v*0]", lines);
             hit.SetWord("Coup");
             string said = hit.WordProblems();
-            check(said != null && said.Split('\n')[0] == EditorTermWords.PlaceholderSequenceMissing.Replace("{sequence}", "[!v*0]")
-                  && said.Contains(EditorTermWords.PlaceholderCount.Replace("{token}", "[!v*0]").Replace("{found}", "0").Replace("{expected}", "1")),
+            check(said != null && said.Split('\n')[0] == PlaceholderFaultWords.SequenceMissing.Replace("{sequence}", "[!v*0]")
+                  && said.Contains(PlaceholderFaultWords.Count.Replace("{token}", "[!v*0]").Replace("{found}", "0").Replace("{expected}", "1")),
                 "a word that loses the source's placeholder says which and how many, one fact a line", said);
             hit.SetWord("Coup fort [!v*0]");
             check(hit.WordProblems() == null && hit.CanApply, "the word that keeps its placeholder is accepted", "TermEdit.Problem");

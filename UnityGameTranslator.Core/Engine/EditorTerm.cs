@@ -32,23 +32,31 @@ namespace UnityGameTranslator.Core
         public const string ProblemEmptyForm = "Fill in each form, or remove it.";
         public const string ProblemMarker = "Remove the term marker from the text.";
         public const string ProblemSlotMarker = "Remove the placeholder that is not in the source text.";
-        public const string PlaceholderSequenceMissing = "{sequence} is missing or changed. Keep it exactly as in the source text.";
-        public const string PlaceholderCount = "{token}: found {found}, expected {expected}";
-        public const string PlaceholderInvented = "{token} is not in the source text";
-
         public static string Count(string sentence, int count) => sentence.Replace("{count}", count.ToString(CultureInfo.InvariantCulture));
+    }
 
-        /// <summary>One fault of the placeholders, in the product's words.</summary>
+    /// <summary>
+    /// What a person is told of a placeholder lost, doubled or invented in a text she typed — the site's sentences (<c>spec/wording.json</c>,
+    /// <c>placeholder.*</c>), the same in the term zone, the row of a sentence and the Failures tab. NEVER the sentences of
+    /// <c>Placeholders.Accepts</c>: those are written for the model that is asked again.
+    /// </summary>
+    internal static class PlaceholderFaultWords
+    {
+        public const string SequenceMissing = "{sequence} is missing or changed. Keep it exactly as in the source text.";
+        public const string Count = "{token}: found {found}, expected {expected}";
+        public const string Invented = "{token} is not in the source text";
+
+        /// <summary>One fault, in the product's words.</summary>
         public static string Say(PlaceholderFault fault)
         {
             switch (fault.Kind)
             {
-                case PlaceholderFaultKind.Sequence: return PlaceholderSequenceMissing.Replace("{sequence}", fault.Sequence ?? string.Empty);
+                case PlaceholderFaultKind.Sequence: return SequenceMissing.Replace("{sequence}", fault.Sequence ?? string.Empty);
                 case PlaceholderFaultKind.Count:
-                    return PlaceholderCount.Replace("{token}", fault.Token ?? string.Empty)
+                    return Count.Replace("{token}", fault.Token ?? string.Empty)
                         .Replace("{found}", fault.Found.ToString(CultureInfo.InvariantCulture))
                         .Replace("{expected}", fault.Expected.ToString(CultureInfo.InvariantCulture));
-                default: return PlaceholderInvented.Replace("{token}", fault.Token ?? string.Empty);
+                default: return Invented.Replace("{token}", fault.Token ?? string.Empty);
             }
         }
     }
@@ -223,7 +231,7 @@ namespace UnityGameTranslator.Core
                     foreach (var fault in Placeholders.EditFaults(Draft.Key, Draft.Word))
                     {
                         if (lines.Length > 0) lines.Append('\n');
-                        lines.Append(EditorTermWords.Say(fault));
+                        lines.Append(PlaceholderFaultWords.Say(fault));
                     }
                     return lines.ToString();
                 default: return null;
@@ -273,7 +281,7 @@ namespace UnityGameTranslator.Core
                     foreach (string token in Placeholders.Invented(Draft.Key, form.Text))
                     {
                         if (lines.Length > 0) lines.Append('\n');
-                        lines.Append(EditorTermWords.PlaceholderInvented.Replace("{token}", token));
+                        lines.Append(PlaceholderFaultWords.Invented.Replace("{token}", token));
                     }
                     return lines.ToString();
                 default: return null;

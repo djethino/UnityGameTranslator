@@ -4333,7 +4333,10 @@ namespace UnityGameTranslator.Core
             string source = key ?? "";
             string edited = newValue ?? "";
 
-            Placeholders.AcceptsEdit(source, edited, Placeholders.FrozenSequences(source), out var errors);
+            // A person is told what the site tells her (spec/wording.json `placeholder.*`), one sentence for each fault the socle finds —
+            // never the sentences of Placeholders.AcceptsEdit, which are written for the model
+            var errors = new List<string>();
+            foreach (var fault in Placeholders.EditFaults(source, edited)) errors.Add(PlaceholderFaultWords.Say(fault));
             // And the developer's markup, as a model is held to it (Markup.KeptByEdit): a <u> dropped
             // while retouching a line in this small editor was saved and published (2026-10-04).
             errors.AddRange(Markup.KeptByEdit(source, edited));

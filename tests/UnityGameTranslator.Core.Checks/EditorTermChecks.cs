@@ -66,6 +66,7 @@ namespace UnityGameTranslator.Core.Checks
             var pairs = new[]
             {
                 ("edit.texts_will_change", EditorTermWords.TextsWillChange), ("edit.to_review", EditorTermWords.ToReview),
+                ("edit.changes_waiting", EditorTermWords.ChangesWaiting),
                 ("edit.form_cited", EditorTermWords.FormCited), ("edit.form_in_template", EditorTermWords.FormInTemplate),
                 ("edit.form_to_redo", EditorTermWords.FormToRedo), ("edit.problem_empty_word", EditorTermWords.ProblemEmptyWord),
                 ("edit.problem_empty_form", EditorTermWords.ProblemEmptyForm), ("edit.problem_marker", EditorTermWords.ProblemMarker),
@@ -98,6 +99,15 @@ namespace UnityGameTranslator.Core.Checks
             check(term.NoteOf("f2").Text == EditorTermWords.ProblemSlotMarker, "a slot in a form is another sentence", EditorTermWords.ProblemSlotMarker);
             term.SetForm("f2", "de la pièce [!v*0]");
             check(term.NoteOf("f2").Text == EditorTermWords.PlaceholderInvented.Replace("{token}", "[!v*0]"), "a placeholder the source does not have is named", "[!v*0] is not in the source text");
+
+            var leaving = Open("Star Coin", lines);
+            bool nothing = !leaving.RefusesToLeave();
+            leaving.SetWord("Jeton");
+            bool first = leaving.RefusesToLeave(), second = !leaving.RefusesToLeave();
+            leaving.SetWord("Jeton2");
+            bool again = leaving.RefusesToLeave();
+            check(nothing && first && second && again, "leaving a term with changes nobody applied is refused once, then goes through; an edit starts over; nothing changed is never refused",
+                EditorTermWords.Count(EditorTermWords.ChangesWaiting, 1));
 
             var fresh = Open("Star Coin", lines);
             fresh.SetWord("");
@@ -212,20 +222,28 @@ namespace UnityGameTranslator.Core.Checks
                 // a key press: the word changes, then what the window says is asked again
                 watch.Restart();
                 int texts = 0;
+                bool pendingKept = true;
                 string typed = "Epee";
                 for (int key = 0; key < 5; key++)
                 {
                     typed += (char)('a' + key);
                     term.SetWord(typed);
                     term.SetForm("f1", typed + "s");
-                    texts = term.Effect.Texts;
+                    var lines = term.TextsLine + term.ReviewLine;
+                    pendingKept &= !term.EffectCurrent && lines.Contains(EditorTerm.Pending);
                     var note = term.NoteOf("f1");
                     var words = term.WordProblems();
                 }
                 double perKey = watch.Elapsed.TotalMilliseconds / 5;
+                // the effect, asked once when the typing has stopped
+                watch.Restart();
+                term.Settle();
+                double effectMs = watch.Elapsed.TotalMilliseconds;
+                texts = term.Effect.Texts;
                 long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
                 worstOpen = Math.Max(worstOpen, open); worstKey = Math.Max(worstKey, perKey); worstKb = Math.Max(worstKb, kb);
-                report.Append($"[{big.Count} lines] open {open:F0} ms, a key {perKey:F0} ms, {kb / 1024} MB, texts {texts}, blocked {blockedF1}/{freeF2}; ");
+                report.Append($"[{big.Count} lines] open {open:F0} ms, a key {perKey:F1} ms, the effect once {effectMs:F0} ms, {kb / 1024} MB, texts {texts}, blocked {blockedF1}/{freeF2}; ");
+                check(pendingKept, "a key pressed never works the effect out: its two lines say « … » until the typing has stopped", "TextsLine / ReviewLine while EffectPending");
                 check(blockedF1 && freeF2 && texts >= 2000, $"on {big.Count} lines the window finds who needs a form and what changes ({texts} texts)", "TermEdit.Blockers and Effect");
             }
             check(true, "MEASURED opening the window of a term and a key pressed in it: " + report, "the click that opens the zone, then each key");

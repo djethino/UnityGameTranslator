@@ -24,6 +24,7 @@ namespace UnityGameTranslator.Core
     {
         public const string TextsWillChange = "Texts that change: {count}";
         public const string ToReview = "To review: {count}";
+        public const string ChangesWaiting = "Changes not applied: {count}";
         public const string FormCited = "Used in texts: {count}. Cannot be removed.";
         public const string FormInTemplate = "Used in a template. Cannot be removed.";
         public const string FormToRedo = "Based on the previous translation. Check it.";
@@ -99,11 +100,11 @@ namespace UnityGameTranslator.Core
 
         // ── What the person does ──────────────────────────────────────────────────────────────
 
-        public void SetWord(string text) { Draft = TermEdit.SetWord(Draft, text); _effect = null; }
+        public void SetWord(string text) { Draft = TermEdit.SetWord(Draft, text); _effect = null; _warned = false; }
 
-        public void SetForm(string id, string text) { Draft = TermEdit.SetForm(Draft, id, text); _effect = null; }
+        public void SetForm(string id, string text) { Draft = TermEdit.SetForm(Draft, id, text); _effect = null; _warned = false; }
 
-        public void AddForm() { Draft = TermEdit.AddForm(Draft); _effect = null; }
+        public void AddForm() { Draft = TermEdit.AddForm(Draft); _effect = null; _warned = false; }
 
         /// <summary>Removes a form, unless somebody needs it (<see cref="CanRemove"/>).</summary>
         public bool RemoveForm(string id)
@@ -111,6 +112,20 @@ namespace UnityGameTranslator.Core
             if (!CanRemove(id)) return false;
             Draft = TermEdit.RemoveForm(Draft, id);
             _effect = null;
+            _warned = false;
+            return true;
+        }
+
+        private bool _warned;
+
+        /// <summary>
+        /// Somebody leaves the window for another term. With changes nobody applied the FIRST attempt is refused (the screen says
+        /// « Changes not applied: N »), the second goes through; an edit in between starts over. Nothing to lose: never refused.
+        /// </summary>
+        public bool RefusesToLeave()
+        {
+            if (Count == 0 || _warned) return false;
+            _warned = true;
             return true;
         }
 
@@ -154,11 +169,42 @@ namespace UnityGameTranslator.Core
 
         private int? _usedIn;
 
-        /// <summary>« Texts that change: N », or null when none do.</summary>
-        public string TextsLine => Effect.Texts > 0 ? EditorTermWords.Count(EditorTermWords.TextsWillChange, Effect.Texts) : null;
+        /// <summary>The effect is worked out for the window as it stands now (a key pressed makes it stale until <see cref="Settle"/>).</summary>
+        public bool EffectCurrent => _effect.HasValue;
 
-        /// <summary>« To review: N », or null when none do.</summary>
-        public string ReviewLine => Effect.Review > 0 ? EditorTermWords.Count(EditorTermWords.ToReview, Effect.Review) : null;
+        /// <summary>Something changed and its effect is not worked out yet: the two lines say « … » in place of the number.</summary>
+        public bool EffectPending => !_effect.HasValue && Count > 0;
+
+        /// <summary>
+        /// Work the effect out. It reads the whole file, so it is asked when the typing has stopped (the screen asks it when no field of the
+        /// window has the focus) or after an act that is not a key — never after each letter.
+        /// </summary>
+        public void Settle() { if (Count > 0) _ = Effect; }
+
+        /// <summary>« Texts that change: N » (« … » while the effect is not worked out), or null when nothing changed or no text does.</summary>
+        public string TextsLine
+        {
+            get
+            {
+                if (Count == 0) return null;
+                if (!_effect.HasValue) return EditorTermWords.TextsWillChange.Replace("{count}", Pending);
+                return Effect.Texts > 0 ? EditorTermWords.Count(EditorTermWords.TextsWillChange, Effect.Texts) : null;
+            }
+        }
+
+        /// <summary>« To review: N » (« … » while the effect is not worked out), or null when nothing changed or none is to review.</summary>
+        public string ReviewLine
+        {
+            get
+            {
+                if (Count == 0) return null;
+                if (!_effect.HasValue) return EditorTermWords.ToReview.Replace("{count}", Pending);
+                return Effect.Review > 0 ? EditorTermWords.Count(EditorTermWords.ToReview, Effect.Review) : null;
+            }
+        }
+
+        /// <summary>What stands for the number while it is being worked out.</summary>
+        public const string Pending = "\u2026";
 
         /// <summary>What is wrong with the word, one fact for each line, or null.</summary>
         public string WordProblems()
@@ -203,7 +249,8 @@ namespace UnityGameTranslator.Core
                 return new FormNote { Kind = FormNoteKind.Blocked, Text = text };
             }
 
-            var redo = Effect.FormsToRedo;
+            // what to check follows from the effect: said once it is worked out, never forced by a key
+            var redo = _effect.HasValue ? _effect.Value.FormsToRedo : null;
             if (redo != null)
                 foreach (string redone in redo)
                     if (redone == id) return new FormNote { Kind = FormNoteKind.Redo, Text = EditorTermWords.FormToRedo };

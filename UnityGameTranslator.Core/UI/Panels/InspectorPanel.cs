@@ -437,6 +437,7 @@ namespace UnityGameTranslator.Core.UI.Panels
 
             if (!Enabled) return;
             _picker.Tick();
+            if (_termZone != null && _termZone.Open != null) _termZone.Tick();
             // ONE budget for this frame's work on the text list — the search and the rows share it,
             // never one each: two consumers of the same budget made a frame twice as long.
             float budgetMs = TranslatorScanner.DeliberateBudgetMs();
@@ -1535,8 +1536,11 @@ namespace UnityGameTranslator.Core.UI.Panels
         {
             if (string.IsNullOrEmpty(termKey)) return;
             bool wasOpen = _termZone.Open != null;
+            // another term while this one holds changes: said once, the second press goes through
+            if (wasOpen && _termZone.Open != termKey && _termZone.HoldsChangesForNow()) return;
+            // the width is shared again for the term that is shown now (the zone's own words decide what it needs)
+            if (wasOpen) GiveBackWidth();
             _termZone.Show(termKey, TranslatorCore.OpenEditorTerm(termKey));
-            if (wasOpen) return;
 
             // the zone has to be laid out to be measured: what its lines need is read on what is on screen
             _termHost.SettleLayout();
@@ -1570,9 +1574,15 @@ namespace UnityGameTranslator.Core.UI.Panels
         {
             if (_termZone == null || _termZone.Open == null) return;
             _termZone.Hide();
+            GiveBackWidth();
+            BodySized();
+        }
+
+        /// <summary>The window as it was before a zone was shown beside the sentences.</summary>
+        private void GiveBackWidth()
+        {
             if (_widenedBy > 0f) { NarrowBy(_widenedBy); _widenedBy = 0f; }
             if (_listHiddenForTerm) { _textEditList.Visible = true; _listHiddenForTerm = false; }
-            BodySized();
         }
 
         /// <summary>

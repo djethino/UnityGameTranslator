@@ -695,6 +695,9 @@ namespace UnityGameTranslator.Core.UI.Components
             }
         }
 
+        /// <summary>The caret is in it: somebody is typing here.</summary>
+        public bool Focused => Ref?.Component != null && Ref.Component.isFocused;
+
         /// <summary>Typed into. InputFieldRef's own C# event — never a UnityEvent from the Core.</summary>
         public event Action<string> Changed
         {

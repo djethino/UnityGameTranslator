@@ -35,7 +35,7 @@ namespace UnityGameTranslator.Core.UI.Components
         private Host _forms;
         private FieldHandle _word;
         private ButtonHandle _apply;
-        private LabelHandle _formsCaption, _gone, _wordProblems, _texts, _review, _problem;
+        private LabelHandle _formsCaption, _gone, _wordProblems, _texts, _review, _problem, _waiting;
         private Host _hostOfZone;
         private Action _close;
         private Action<string> _applied;
@@ -67,7 +67,8 @@ namespace UnityGameTranslator.Core.UI.Components
             _texts = _zone.Label("TextsLine");
             _review = _zone.Label("ReviewLine");
             _problem = _zone.Label("ZoneProblem");
-            _word.Changed += text => { if (!_drawing && _term != null) { _term.SetWord(text); Refresh(); } };
+            _waiting = _zone.Label("WaitingLine");
+            _word.Changed += text => { if (!_drawing && _term != null) { _term.SetWord(text); _waiting.Visible = false; Refresh(); } };
             parent.Visible = false;
         }
 
@@ -88,6 +89,7 @@ namespace UnityGameTranslator.Core.UI.Components
         public void Show(string key, EditorTerm term)
         {
             Open = key;
+            _waiting.Visible = false;
             _term = term;
             _gone.Visible = term == null;
             _zone.Say("zoneKey", key ?? string.Empty);
@@ -105,8 +107,22 @@ namespace UnityGameTranslator.Core.UI.Components
         public void Hide()
         {
             Open = null;
+            _waiting.Visible = false;
             _term = null;
             _hostOfZone.Visible = false;
+        }
+
+        /// <summary>
+        /// Somebody leaves this term for another one while it holds changes nobody applied: the FIRST attempt says so and changes nothing; the
+        /// second goes through (the site's gesture, <c>editor.gestures_waiting</c>). <c>Cancel</c> is the act that says « abandon » and never asks.
+        /// Answers true when the attempt is to be refused now.
+        /// </summary>
+        public bool HoldsChangesForNow()
+        {
+            if (_term == null || !_term.RefusesToLeave()) return false;
+            _zone.Say("waitingLine", EditorTermWords.Count(EditorTermWords.ChangesWaiting, _term.Count));
+            _waiting.Visible = true;
+            return true;
         }
 
         // ── What the person does ──────────────────────────────────────────────────────────────
@@ -115,14 +131,18 @@ namespace UnityGameTranslator.Core.UI.Components
         {
             if (_term == null) return;
             _term.AddForm();
+            _waiting.Visible = false;
             RedrawForms();
+            _term.Settle();
             Refresh();
         }
 
         private void RemoveForm(string id)
         {
             if (_term == null || !_term.RemoveForm(id)) return;
+            _waiting.Visible = false;
             RedrawForms();
+            _term.Settle();
             Refresh();
         }
 
@@ -144,6 +164,20 @@ namespace UnityGameTranslator.Core.UI.Components
 
         // ── What the window says ──────────────────────────────────────────────────────────────
 
+        /// <summary>
+        /// Asked every frame the zone is shown. What a key press changes is said at once (the problems, the notes, <c>Apply (N)</c>); what it DOES
+        /// to the file reads the whole file, so its two lines say « … » while a field has the caret and are worked out the moment none has
+        /// (the typing stopped: the caret left, or Apply or an act was pressed). A state that changed, not a delay.
+        /// </summary>
+        public void Tick()
+        {
+            if (_term == null || !_term.EffectPending) return;
+            if (_word.Focused) return;
+            foreach (var row in _rows) if (row.Input.Focused) return;
+            _term.Settle();
+            Refresh();
+        }
+
         /// <summary>The rows of the forms: one for each, made again only when a form is added or removed (never while one is typed in).</summary>
         private void RedrawForms()
         {
@@ -163,7 +197,7 @@ namespace UnityGameTranslator.Core.UI.Components
                     _drawing = true;
                     try { row.Input.Text = form.Text; }
                     finally { _drawing = false; }
-                    row.Input.Changed += text => { if (!_drawing && _term != null) { _term.SetForm(id, text); Refresh(); } };
+                    row.Input.Changed += text => { if (!_drawing && _term != null) { _term.SetForm(id, text); _waiting.Visible = false; Refresh(); } };
                     // a form somebody needs has no button that cannot succeed
                     row.Remove.Visible = _term.CanRemove(id);
                     _rows.Add(row);

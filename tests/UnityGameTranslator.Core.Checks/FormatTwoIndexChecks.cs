@@ -20,6 +20,7 @@ namespace UnityGameTranslator.Core.Checks
             Lists(check);
             Templates(check);
             WhatAnEntryGives(check);
+            WhatASlotsListSays(check);
             WhenTheFileIsWrong(check);
             TheGameTokens(check);
             ByEvent(check);
@@ -99,15 +100,33 @@ namespace UnityGameTranslator.Core.Checks
                 "a term is a line that carries the mark, and nothing else is one", "an entry of a list is a line without it");
             check(index.FormText("Sword", "0") == "Epee" && index.FormText("Sword", "f2") == "d'epee" && index.FormText("Sword", "f9") == null && index.FormText("Axe", "f1") == null,
                 "the written form of an entry: `0` is its own translation, a form id one it holds, an unknown id nothing", "never a guess");
-            check(index.FormFor("Sword", "tAAAAAAAAAAAA") == "epees", "a template that has a `use` takes that form of the entry", "one form id");
-            check(index.FormFor("Sword", "tBBBBBBBBBBBB", "c1") == "d'epee" && index.FormFor("Sword", "tBBBBBBBBBBBB", "c0") == "epees",
+            check(index.FormFor("Sword", "tAAAAAAAAAAAA", "kinds") == "epees", "a template that has a `use` takes that form of the entry", "one form id");
+            check(index.FormFor("Sword", "tBBBBBBBBBBBB", "kinds", "c1") == "d'epee" && index.FormFor("Sword", "tBBBBBBBBBBBB", "kinds", "c0") == "epees",
                 "a `use` per agreement class takes the form of the class asked", "the class of the other slot's entry");
-            check(index.FormFor("Sword", "tBBBBBBBBBBBB") == "Epee", "a `use` per class with no class asked reads the entry's own text", "nothing to choose with");
-            check(index.FormFor("Sword", "tCCCCCCCCCCCC") == "Epee" && index.FormFor("Axe", "tAAAAAAAAAAAA") == "Hache",
+            check(index.FormFor("Sword", "tBBBBBBBBBBBB", "kinds") == "Epee", "a `use` per class with no class asked reads the entry's own text", "nothing to choose with");
+            check(index.FormFor("Sword", "tCCCCCCCCCCCC", "kinds") == "Epee" && index.FormFor("Axe", "tAAAAAAAAAAAA", "kinds") == "Hache",
                 "an entry with no `use` for the template gives its own translation", "the rule of the contract");
-            check(index.FormFor("Nobody", "tAAAAAAAAAAAA") == null, "an entry that is no line of the file gives nothing", "the template then matches the entry as the game wrote it");
+            check(index.FormFor("Nobody", "tAAAAAAAAAAAA", "kinds") == null, "an entry that is no line of the file gives nothing", "the template then matches the entry as the game wrote it");
             check(index.ClassOf("Sword", "tBBBBBBBBBBBB") == "c1" && index.ClassOf("Sword", "tAAAAAAAAAAAA") == null && index.ClassOf("Axe", "tBBBBBBBBBBBB") == null,
                 "the class an entry gives is read per template", "absent is none");
+        }
+
+        private static void WhatASlotsListSays(Action<bool, string, string> check)
+        {
+            // an entry read by two slots of one template, over two lists: the `use` of each list (T:LIST), and the template's own (T)
+            var (index, _) = Read(File2(f =>
+            {
+                f["Sword"]["use"] = new JObject { ["tAAAAAAAAAAAA:kinds"] = "f2", ["tAAAAAAAAAAAA"] = "f1" };
+            }));
+            check(index.FormFor("Sword", "tAAAAAAAAAAAA", "kinds") == "d'epee", "a slot that reads a list takes the form its `T:LIST` names", "TemplateUses.For: the slot's own use first");
+            check(index.FormFor("Sword", "tAAAAAAAAAAAA", "tiers") == "epees", "…and a slot over another list takes the template's `T`", "the use that holds for the whole template");
+            check(index.FormFor("Sword", "tZZZZZZZZZZZZ", "kinds") == "Epee", "…and a template the entry says nothing about takes its own translation", "the rule of the contract");
+
+            (index, _) = Read(File2(f => { f["_lists"]["lists"]["kinds"]["join_case"] = "lower-first"; f["_lists"]["lists"]["tiers"]["join_case"] = "sideways"; }));
+            check(index.Lists["kinds"].JoinCase == "lower-first" && index.Lists["tiers"].JoinCase == null && index.Problems.Count == 1 && index.Problems[0].Contains("tiers"),
+                "a list's `join_case` is read; one that is neither case is named and ignored", "ListJoin.IsCase");
+            check(index.Joined("kinds", new[] { "Sword", "Axe" }) == "Sword and axe" && index.Joined("tiers", new[] { "Old", "New" }) == "OldNew" && index.Joined("none", new[] { "a" }) == "",
+                "entries are joined as the list says: what stands between, the case of the ones after the first, the capital kept when it says nothing", "Common.ListJoin.Join, never a join written here");
         }
 
         private static void WhenTheFileIsWrong(Action<bool, string, string> check)

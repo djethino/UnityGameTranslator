@@ -10,8 +10,10 @@ namespace UnityGameTranslator.Core
     {
         public string Name;
         public IReadOnlyList<string> Values;
-        /// <summary>How repeated entries are joined when no text holds them; null when the list says nothing.</summary>
+        /// <summary>What stands between two repeated entries when no text holds them; null when the list says nothing.</summary>
         public string Join;
+        /// <summary>The case of the first letter of each entry after the first (<see cref="ListJoin"/>: `lower-first`, `upper-first`); null: each keeps its own capital.</summary>
+        public string JoinCase;
     }
 
     /// <summary>A line whose key holds closed slots (<c>[!L*name]</c>): a template over the game's lists.</summary>
@@ -129,7 +131,13 @@ namespace UnityGameTranslator.Core
                     continue;
                 }
                 string join = list["join"] != null && list["join"].Type == JTokenType.String ? (string)list["join"] : null;
-                _lists[name] = new GameList { Name = name, Values = entries, Join = join };
+                string joinCase = list["join_case"] != null && list["join_case"].Type == JTokenType.String ? (string)list["join_case"] : null;
+                if (joinCase != null && !ListJoin.IsCase(joinCase))
+                {
+                    _problems.Add($"The list \"{name}\" has a join_case \"{joinCase}\" that is neither lower-first nor upper-first: each entry keeps its own capital.");
+                    joinCase = null;
+                }
+                _lists[name] = new GameList { Name = name, Values = entries, Join = join, JoinCase = joinCase };
             }
         }
 
@@ -193,25 +201,25 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>
-        /// What the template takes of the entry: its own translation when the entry says nothing for it (<c>use</c> has no id of that template),
-        /// else the form named — for the agreement class given when the use is one per class. Null when the entry is not a line of the file.
+        /// What the template takes of the entry for the slot that reads <paramref name="list"/>: the entry's own translation when its `use` says nothing for
+        /// that template (<see cref="TemplateUses.For"/>: the `T:LIST` of the slot, else the `T` of the template, else nothing), else the form named — for the
+        /// agreement class given when the use is one per class. Null when the entry is not a line of the file.
         /// </summary>
-        public string FormFor(string entryKey, string templateId, string agreementClass = null)
+        public string FormFor(string entryKey, string templateId, string list, string agreementClass = null)
         {
             if (!_store.TryGetValue(entryKey ?? "", out var line) || line == null) return null;
-            var uses = line.Fields?.Use;
-            if (uses != null)
-                foreach (var use in uses)
-                {
-                    if (use.Key != templateId) continue;
-                    string formId = use.Value.Form;
-                    if (formId == null && use.Value.ByClass != null && agreementClass != null)
-                        foreach (var byClass in use.Value.ByClass) if (byClass.Key == agreementClass) { formId = byClass.Value; break; }
-                    // a form id the entry does not hold is the writer's refusal (use-form-missing); read here as the entry's own text
-                    return formId == null ? line.Value : FormText(entryKey, formId) ?? line.Value;
-                }
-            return line.Value;
+            var use = TemplateUses.For(line.Fields?.Use, templateId, list);
+            if (!use.HasValue) return line.Value;
+            string formId = use.Value.Form;
+            if (formId == null && use.Value.ByClass != null && agreementClass != null)
+                foreach (var byClass in use.Value.ByClass) if (byClass.Key == agreementClass) { formId = byClass.Value; break; }
+            // a form id the entry does not hold is the writer's refusal (use-form-missing); read here as the entry's own text
+            return formId == null ? line.Value : FormText(entryKey, formId) ?? line.Value;
         }
+
+        /// <summary>Entries of a list joined as the list says (<see cref="ListJoin.Join"/>: what stands between them, the case of the ones after the first); empty for a list the file does not hold.</summary>
+        public string Joined(string list, IReadOnlyList<string> entries)
+            => _lists.TryGetValue(list ?? "", out var held) ? ListJoin.Join(entries, held.Join, held.JoinCase) : string.Empty;
 
         /// <summary>The agreement class the entry gives in the template; null when it gives none.</summary>
         public string ClassOf(string entryKey, string templateId)

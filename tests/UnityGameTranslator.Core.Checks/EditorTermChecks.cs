@@ -84,8 +84,8 @@ namespace UnityGameTranslator.Core.Checks
                 string source = System.IO.File.ReadAllText(core);
                 int at = source.IndexOf("public static string ValidateEditedPlaceholders", StringComparison.Ordinal);
                 string body = at < 0 ? "" : source.Substring(at, Math.Min(1400, source.Length - at));
-                check(body.Contains("Placeholders.EditFaults(") && body.Contains("PlaceholderFaultWords.Say(") && !body.Contains("AcceptsEdit(source"),
-                    "what a person is told of a placeholder lost or invented in the row she types in is the site's sentence, from the socle's facts", "ValidateEditedPlaceholders says EditFaults through PlaceholderFaultWords");
+                check(body.Contains("Placeholders.EditFaults(") && body.Contains("PlaceholderFaultWords.Say(") && body.Contains("Markup.KeptByEdit(") && body.Contains("AnswerFaultWords.Own(") && !body.Contains("AcceptsEdit(source") && !body.Contains("errors.AddRange(Markup"),
+                    "what a person is told of a placeholder lost or invented in the row she types in is the site's sentence, from the socle's facts", "ValidateEditedPlaceholders says EditFaults and KeptByEdit as facts, in the shared words");
             }
 
             check(wrong.Count == 0, $"the {pairs.Length} sentences the term zone writes in code are the socle's, word for word" + (wrong.Count == 0 ? "" : "; differ: " + string.Join(", ", wrong)), "spec/wording.json");
@@ -305,6 +305,20 @@ namespace UnityGameTranslator.Core.Checks
                     unsaid.Add(kind.Name + " -> " + string.Join(" | ", person));
             }
             check(unsaid.Count == 0, "every kind of refusal is said in the product's words, with the game's own tags and no token of ours" + (unsaid.Count == 0 ? "" : "; wrong: " + string.Join("; ", unsaid)), "AnswerFaults.Of -> AnswerFaultWords");
+
+            // the markup an edit loses, said as the placeholders are: one fact, one sentence, the game's own tags
+            string FromEdit(string src, string edited) => string.Join(" | ", Markup.KeptByEdit(src, edited).Select(AnswerFaultWords.Own));
+            check(FromEdit("<u>Save</u> now", "Enregistrer maintenant") == "<u>: found 0, expected 1 | </u>: found 0, expected 1" && FromEdit("<u>Save</u> <u>now</u>", "Enregistrer maintenant") == "<u>: found 0, expected 2 | </u>: found 0, expected 2"
+                  && FromEdit("<b>Hi</b>", "</b>Salut<b>") == "</b> comes before <b>" && FromEdit("<b>Hi</b>", "<b></b> Salut").StartsWith("Nothing between <b> and </b>."),
+                "what an edit lost of the markup is said in the same words as a placeholder: a count, an order, an emptied pair", FromEdit("<u>Save</u> now", "Enregistrer maintenant"));
+
+            // what a person reads of her OWN typing (the row of a sentence, the term zone) is judged against the key, whose tags are still the game's:
+            // no token of ours (« [!t*N] ») can be in a sentence there, so none needs the game's words put back
+            string tagged = "<color=red>Take [!v*0]</color> and <b>go</b>[!nl]";
+            var typed = Placeholders.EditFaults(tagged, "Prends <color=red>tout</color>");
+            string typedSaid = string.Join(" | ", typed.Select(PlaceholderFaultWords.Say));
+            check(typed.Count > 0 && !typedSaid.Contains("[!t*") && AnswerFaults.GameWords(tagged, typedSaid) == typedSaid,
+                "a placeholder fault in what a person types never shows a token of ours, so the row and the zone need no GameWords", typedSaid);
 
             string wordingFile = FormatTwoIndexChecks.Find(System.IO.Path.Combine("common", "spec", "wording.json"));
             if (wordingFile != null)

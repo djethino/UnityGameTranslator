@@ -17,8 +17,14 @@ namespace UnityGameTranslator.Core
         public const string TagOrder = "{closing} comes before {opening}";
         public const string TagEmptied = "Nothing between {opening} and {closing}. The source has words there.";
 
-        /// <summary>One fact, in a person's words, the tags of the game said as the game writes them (<see cref="AnswerFaults.GameWords"/>).</summary>
-        public static string Say(string source, AnswerFault fault)
+        /// <summary>One fact about an answer of the AI, in a person's words, the tags of the game said as the game writes them (<see cref="AnswerFaults.GameWords"/>).</summary>
+        public static string Say(string source, AnswerFault fault) => AnswerFaults.GameWords(source, Own(fault));
+
+        /// <summary>
+        /// One fact in a person's words as it stands: for a fact whose tags ARE the game's own (what an edit lost, <see cref="Markup.KeptByEdit"/>),
+        /// which no token of ours is in, so nothing is put back.
+        /// </summary>
+        public static string Own(AnswerFault fault)
         {
             string sentence;
             switch (fault.Kind)
@@ -51,7 +57,7 @@ namespace UnityGameTranslator.Core
                     sentence = PlaceholderFaultWords.Invented.Replace("{token}", fault.Tag);
                     break;
             }
-            return AnswerFaults.GameWords(source, sentence);
+            return sentence;
         }
     }
 

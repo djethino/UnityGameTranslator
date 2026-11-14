@@ -21,6 +21,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatAFormNeededByASentenceDoes(check);
             WhatItCosts(check);
             WhatTheFailuresTabSays(check);
+            WhatTagAPersonsSaveTakes(check);
         }
 
         private static TranslationEntry Line(string value, string tag, LineFields fields = null)
@@ -241,6 +242,25 @@ namespace UnityGameTranslator.Core.Checks
             bad.Value = "Jeton [!g*0]";
             bad.Line.Value = bad.Value;
             check(LineWriter.Term(bad, new LineWorld { Lines = Coins() }).Refused != null, "a word that holds a term marker is refused by the file even when the window did not stop it", "LineWrites");
+        }
+
+        // Who wrote what a person saves: the socle's ONE rule, read by the row of a sentence, the Failures tab and the term zone.
+        private static void WhatTagAPersonsSaveTakes(Action<bool, string, string> check)
+        {
+            check(LineEditing.TagOfWords("A", "Bonjour", "Bonjour") == "A", "an AI proposal kept as it came is written A", "TagOfWords");
+            check(LineEditing.TagOfWords("A", "Bonjour!", "Bonjour") == "H", "retouched, it is the person's: H", "TagOfWords");
+            check(LineEditing.TagOfWords("S", "Bonjour", null) == "S" && LineEditing.TagOfWords("M", "Bonjour", null) == "M",
+                "a line the mod's own (M) or skipped (S), retouched by a person, stays what it is", "as every save of the site keeps them");
+            check(LineEditing.TagOfWords(null, "Bonjour", null) == "H" && LineEditing.TagOfWords("V", "Bonjour", null) == "H", "any other line a person writes is H", "TagAfterPerson");
+            check(LineEditing.TagOfWords("S", "Bonjour", "Bonjour") == "S", "a skipped line stays skipped even when the words are the proposal", "stored M and S win");
+
+            foreach (var panel in new[] { "InspectorPanel.cs", "TranslationParametersPanel.cs" })
+            {
+                string panelFile = FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Panels", panel));
+                string text = panelFile == null ? "" : System.IO.File.ReadAllText(panelFile);
+                check(text.Contains("LineEditing.TagOfWords(") && !text.Contains("? \"A\" : \"H\"") && !text.Contains("SetTranslationFromEditor(_failure.Key, value, \"H\")"),
+                    $"{panel} takes the tag of a save from the one rule, with no rule of its own", "LineEditing.TagOfWords");
+            }
         }
 
         // The Failures tab keeps the sentences a MODEL was told; a person reads the site's, worked out again from what the file keeps.

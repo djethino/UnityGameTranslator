@@ -1344,12 +1344,10 @@ namespace UnityGameTranslator.Core.UI.Panels
                 // Save before anything is typed; the write door in TranslatorCore refuses it too.
                 if (TextShaping.RtlText.ContainsPresentationForms(capturedKey)) return;
 
-                // Who wrote what is being saved. Accepting an AI proposal untouched files it as A:
-                // stamping H would claim a review nobody performed, and that tag drives the
-                // quality score, the A → V gesture and what the community sees.
-                string tag = rowState.AiProposal != null
-                             && string.Equals(newValue, rowState.AiProposal, StringComparison.Ordinal)
-                    ? "A" : "H";
+                // Who wrote what is being saved — the socle's one rule (LineEditing.TagOfWords): an AI proposal kept as it came is A (H would
+                // claim a review nobody performed; the tag drives the quality score, the A → V gesture and what the community sees), anything
+                // else a person wrote is H, and a line the mod's own (M) or skipped (S) stays what it is, as every save of the site keeps them.
+                string tag = LineEditing.TagOfWords(TranslatorCore.GetTranslationTag(capturedKey), newValue, rowState.AiProposal);
 
                 // 🔴 A refusal is SAID where the other refusals are (the Status line), and nothing else happens: no write to the
                 // component, no « Saved! », no new tag on the row. The door used to return nothing, and this said « Saved! » over it.

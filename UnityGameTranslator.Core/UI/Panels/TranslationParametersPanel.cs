@@ -877,6 +877,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         private void OpenFailure(FailedLine line)
         {
             _failure = line;
+            _aiProposal = null;
             _failurePrepared = Backends.Prepare(line.Key);
             HighlightOpenFailure();
 
@@ -1028,8 +1029,12 @@ namespace UnityGameTranslator.Core.UI.Panels
                 rows[i].Say("text", pieces[i]);
         }
 
+        /// <summary>What the AI last proposed for the line open in the editor, or null: saved as it came it is the machine's (A).</summary>
+        private string _aiProposal;
+
         private void CloseFailureEditor()
         {
+            _aiProposal = null;
             _failure = null;
             _failurePrepared = null;
             _attemptRows.Clear();
@@ -1062,7 +1067,9 @@ namespace UnityGameTranslator.Core.UI.Panels
 
             // The write door settles the line (Failures.Remove inside it).
             // A refusal stays on the screen it was asked on, said in the line under the field: the failure is not settled.
-            string notSaved = TranslatorCore.SetTranslationFromEditor(_failure.Key, value, "H");
+            // The tag is the socle's one rule: the AI's proposal kept as it came is A, what a person wrote H (LineEditing.TagOfWords)
+            string tag = LineEditing.TagOfWords(TranslatorCore.GetTranslationTag(_failure.Key), value, _aiProposal);
+            string notSaved = TranslatorCore.SetTranslationFromEditor(_failure.Key, value, tag);
             if (notSaved != null)
             {
                 _failStatus.Say(notSaved);
@@ -1070,7 +1077,7 @@ namespace UnityGameTranslator.Core.UI.Panels
                 return;
             }
             CloseFailureEditor();
-            _failStatus.Say("Saved as a human translation");
+            _failStatus.Say(tag == "A" ? "Saved as the AI's translation" : "Saved as a human translation");
             _failStatus.Tone = Tone.Success;
         }
 
@@ -1146,6 +1153,7 @@ namespace UnityGameTranslator.Core.UI.Panels
 
             if (outcome == RetranslateOutcome.Replaced && value != null)
             {
+                _aiProposal = value;
                 _failInput.Text = value;
                 CheckFailInput();
                 if (!_foldedForEditing) FoldProposals();

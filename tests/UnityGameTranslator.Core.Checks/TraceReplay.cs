@@ -94,14 +94,14 @@ namespace UnityGameTranslator.Core.Checks
                         if (PiecesRule != null)
                         {
                             var entries = new HashSet<string>(StringComparer.Ordinal);
-                            if ((PiecesRule == "declared" || PiecesRule == "declared-alone") && file["_lists"]?["lists"] is JObject lists)
+                            if ((PiecesRule == "declared" || PiecesRule == "declared-alone" || PiecesRule == "declared-kept") && file["_lists"]?["lists"] is JObject lists)
                                 foreach (var list in lists.Properties())
                                     if (list.Value["values"] is JArray values) foreach (var v in values) entries.Add((string)v);
                             bool termsOnly = PiecesRule == "terms";
                             Func<string, TranslationEntry, bool> declared = (key, line) => (line.Fields != null && line.Fields.Term) || (!termsOnly && entries.Contains(key));
                             // `terms` and `declared`: a line outside the rule is no piece AT ALL (the strict reading); `declared-alone`: it is still
                             // answered when it is the only piece of its text, and no piece beside another
-                            if (PiecesRule == "declared-alone") { host.GameDisplay.AloneRule = declared; }
+                            if (PiecesRule == "declared-alone" || PiecesRule == "declared-kept") { host.GameDisplay.AloneRule = declared; host.GameDisplay.AloneRuleOnlyKeeping = PiecesRule == "declared-kept"; }
                             else host.GameDisplay.PieceRule = declared;
                         }
                         foreach (var kv in TranslationFileEntries.ReadAll(file).Entries)

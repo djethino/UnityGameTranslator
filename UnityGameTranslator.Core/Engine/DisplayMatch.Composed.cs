@@ -315,6 +315,8 @@ namespace UnityGameTranslator.Core
         // PIECE AMONG OTHERS. A line that is alone in its text (dressed in tags, glue around it) is always answered; beside another
         // piece or a word kept as shown it is a piece only when the rule says so. Nothing in the Core sets it.
         internal Func<string, TranslationEntry, bool> AloneRule;
+        /// <summary>With <see cref="AloneRule"/>: the rule binds only a text that may keep words as shown (nothing translates), never the ladder's composition.</summary>
+        internal bool AloneRuleOnlyKeeping;
         private Func<string, bool> _pieceFilter;   // the restricted pass of Compose: only the pieces the rule allows
         private readonly List<string> _usedPieces = new List<string>();
 
@@ -322,7 +324,7 @@ namespace UnityGameTranslator.Core
 
         private string Compose(string normalizedText, bool unknownWords, out int pieceCount, out List<string> kept, bool asLine = false)
         {
-            if (AloneRule == null) return ComposeCore(normalizedText, unknownWords, out pieceCount, out kept, asLine);
+            if (AloneRule == null || (AloneRuleOnlyKeeping && !unknownWords)) return ComposeCore(normalizedText, unknownWords, out pieceCount, out kept, asLine);
             _pieceFilter = null; _usedPieces.Clear();
             string whole = ComposeCore(normalizedText, unknownWords, out pieceCount, out kept, asLine);
             // a text of several lines is decided line by line, each by its own call

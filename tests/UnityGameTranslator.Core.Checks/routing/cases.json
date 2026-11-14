@@ -1275,6 +1275,26 @@
       ],
       "keptCuts": 3,
       "queued": []
+    },
+    {
+      "id": "display/a-counter-the-game-rewrites-every-second-keeps-one-cut",
+      "why": "a text holding a number the game changes (gold, a clock) is a different text at each value, and none comes back: the cut kept for it is under its shape — the numbers lifted into slots — so twelve values are one entry, not twelve. Nothing is said of what is sent: only what stays kept",
+      "file": { "Time": "Temps" },
+      "steps": [
+        { "f": 1, "t": 0.00, "write": "Zorp 1200 | Time 30" },
+        { "f": 2, "t": 1.00, "write": "Zorp 1201 | Time 31" },
+        { "f": 3, "t": 2.00, "write": "Zorp 1202 | Time 32" },
+        { "f": 4, "t": 3.00, "write": "Zorp 1203 | Time 33" },
+        { "f": 5, "t": 4.00, "write": "Zorp 1204 | Time 34" },
+        { "f": 6, "t": 5.00, "write": "Zorp 1205 | Time 35" },
+        { "f": 7, "t": 6.00, "write": "Zorp 1206 | Time 36" },
+        { "f": 8, "t": 7.00, "write": "Zorp 1207 | Time 37" },
+        { "f": 9, "t": 8.00, "write": "Zorp 1208 | Time 38" },
+        { "f": 10, "t": 9.00, "write": "Zorp 1209 | Time 39" },
+        { "f": 11, "t": 10.00, "write": "Zorp 1210 | Time 40" },
+        { "f": 12, "t": 11.00, "write": "Zorp 1211 | Time 41" }
+      ],
+      "keptCuts": 3
     }
   ]
 }

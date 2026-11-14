@@ -82,10 +82,15 @@ namespace UnityGameTranslator.Core
             _crossStale = true;
         }
 
-        private void ForgetCuts() { _composedMemo.Clear(); _lineMemo.Clear(); }
+        // A text holding a number the game changes (a clock, hit points) is a new text at each value, and none comes back.
+        // Kept under its SHAPE — its numbers lifted into slots, the key's own form (Common.KeyShape) — the last text asked of
+        // each shape with its answer: a thousand values are one entry.
+        private readonly Dictionary<string, (string Text, string Value, int Count)> _composedByShape = new Dictionary<string, (string, string, int)>(StringComparer.Ordinal);
+
+        private void ForgetCuts() { _composedMemo.Clear(); _lineMemo.Clear(); _composedByShape.Clear(); }
 
         /// <summary>How many cuts are kept (texts and lines), for the replay's report on a long session.</summary>
-        internal int CutsKept { get { lock (_gate) { return _composedMemo.Count + _lineMemo.Count; } } }
+        internal int CutsKept { get { lock (_gate) { return _composedMemo.Count + _lineMemo.Count + _composedByShape.Count; } } }
 
         /// <summary>
         /// Forget every kept cut. Said when the texts of a moment are over — a scene change, as every other table of the router
@@ -106,6 +111,8 @@ namespace UnityGameTranslator.Core
             lock (_gate)
             {
                 _composedMemo.Remove(bare);
+                string shape = Common.KeyShape.Of(bare, true, out var numbers);
+                if (numbers.Count > 0 && _composedByShape.TryGetValue(shape, out var held) && held.Text == bare) _composedByShape.Remove(shape);
                 string last = bare.Substring(bare.LastIndexOf((char)10) + 1);
                 _lineMemo.Remove("0" + last);
                 _lineMemo.Remove("1" + last);
@@ -243,6 +250,14 @@ namespace UnityGameTranslator.Core
             if (string.IsNullOrEmpty(normalizedText)) return null;
             lock (_gate)
             {
+                string shape = Common.KeyShape.Of(normalizedText, true, out var numbers);
+                if (numbers.Count > 0)
+                {
+                    if (_composedByShape.TryGetValue(shape, out var last) && last.Text == normalizedText) { pieceCount = last.Count; return last.Value; }
+                    string counted = Compose(normalizedText, false, out pieceCount, out _);
+                    _composedByShape[shape] = (normalizedText, counted, pieceCount);
+                    return counted;
+                }
                 if (_composedMemo.TryGetValue(normalizedText, out var known)) { pieceCount = known.Count; return known.Value; }
                 string value = Compose(normalizedText, false, out pieceCount, out _);
                 _composedMemo[normalizedText] = (value, pieceCount);

@@ -20,6 +20,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatCaseIs(check);
             WhatIsNotAnswered(check);
             TheBeginningOfALongerText(check);
+            WhatACounterKeeps(check);
             TheDoorsTellTheIndex(check);
             WhatItCosts(check);
         }
@@ -215,6 +216,25 @@ namespace UnityGameTranslator.Core.Checks
             check(indexMs * 2 <= readMs && indexMb * 2 <= readMb,
                 $"the indexes cost at most half of reading the same file: {indexMs:F0} ms and {indexMb} MB against {readMs:F0} ms and {readMb} MB",
                 "built at load, so the load pays them — and a load already blocks the game's main thread; this ceiling is what keeps the next rung from doubling it unnoticed");
+        }
+
+        // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.
+        // The cut kept for it is under its SHAPE — the numbers lifted into slots, the key's own form — so a thousand values are
+        // one entry; and the line the game writes again with the same number is still answered from what was kept.
+        private static void WhatACounterKeeps(Action<bool, string, string> check)
+        {
+            var store = new Dictionary<string, TranslationEntry> { ["Gold"] = Line("Or"), ["Time"] = Line("Temps") };
+            var display = new DisplayMatch(store);
+            for (int value = 1000; value < 2000; value++) display.Composed("Gold " + value + " | Time " + (value % 60), out _);
+            check(display.CutsKept <= 1,
+                $"a thousand values of a counter are one kept cut, not a thousand ({display.CutsKept} kept)",
+                "a text with a number is a new text at each value, and none of them is asked again");
+            string first = display.Composed("Gold 1999 | Time 19", out _);
+            string again = display.Composed("Gold 1999 | Time 19", out _);
+            string fresh = new DisplayMatch(store).Composed("Gold 1999 | Time 19", out _);
+            check(again == first && first == fresh && display.CutsKept <= 1,
+                "and the value of the moment is answered again as it was, the answer a fresh index gives",
+                "the shape holds the last text asked, with its answer");
         }
 
         private static void TheDoorsTellTheIndex(Action<bool, string, string> check)

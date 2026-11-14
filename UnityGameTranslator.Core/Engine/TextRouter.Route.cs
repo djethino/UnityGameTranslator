@@ -307,6 +307,14 @@ namespace UnityGameTranslator.Core
             // one untranslatable string, the sentence reading backwards under the right-to-left flag.
             string lastTranslatedTarget = state?.LastTranslated;
             string lastShown = !string.IsNullOrEmpty(lastTranslatedTarget) ? ShownFormOf(state, lastTranslatedTarget) : null;
+            // 🔴 A « translation » that is its own source proves no read-back: the game growing its own text grows from it just
+            // the same. A text whose first characters were answered as themselves (a date, a name) was taken for our text appended
+            // to, and its reveal was translated two characters at a time.
+            // ⚠ No case turns this red (the path it guards is reached only by a text the file keeps as it is, then grown by the game): it
+            // fires 4 times on the blueprince trace of 2026-11-12 and on none of the four other traces replayed, and what holds it is that count — replay a
+            // trace with a counter on the line below before removing it as redundant.
+            if (lastTranslatedTarget != null && state.ReadBackTranslated == lastTranslatedTarget && state.ReadBackSource == lastTranslatedTarget)
+                lastShown = null;
             string appendedTo = handledAsConcat || lastShown == null ? null
                               : TextRelations.Grows(lastTranslatedTarget, textValue) ? lastTranslatedTarget
                               : TextRelations.Grows(lastShown, textValue) ? lastShown
@@ -1040,6 +1048,72 @@ namespace UnityGameTranslator.Core
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Our answer read back by the game with one piece of ITS OWN resolved in it: a tag of the game's (`<UNIT>80804|2</UNIT>`)
+        /// our answer carried untouched, replaced by a name from its data (`<color=#FFFE51>Gingin's Pocket Watch+</color>`).
+        /// The sentence around is ours; the new piece is answered by the ladder, and put in its place. Null when the
+        /// component holds no answer of ours, when what changed is not a piece the game's own text held as it is (the
+        /// proof it is the game's to resolve, not a word we translated), or when the file does not answer the new piece.
+        /// (LONESTAR, 2026-10-31: held as a new text, the line stayed half in English.)
+        /// </summary>
+        private string ResolvedInOurs(long compId, string incoming, IDictionary<string, TranslationEntry> store)
+        {
+            var state = PeekState(compId);
+            if (state?.ReadBackSource == null || state.ReadBackTranslated == null) return null;
+            // the same line written again after it was resolved here (the game rewrites it every frame): the same answer —
+            // without it, the second write found its own answer as « ours » and showed the name in English again
+            if (state.ResolvedSource != null && incoming == state.ResolvedSource && incoming == state.ReadBackSource) return state.ReadBackTranslated;
+            string ours = ShownFormOf(state, state.ReadBackTranslated);
+            // the game's own text written again over ours is no read-back (a save slot rewritten every frame: its date
+            // taken for a piece resolved, « 1Nian 1 Lune 3 jours » by turns with « 1/1/3 », LongYin replay 2026-10-31)
+            if (ours == incoming || incoming == state.ReadBackSource) return null;
+            // …and our answer as the game DRESSED it before resolving its tag (a number coloured, `<color=#F4FF58>20</color>`):
+            // the same text without tags, last written here — compared with ours as written, the change ran from the tag to
+            // the number and was no element (`Build Scholar` shown in English until the line was sent, LONESTAR 2026-11-01)
+            string dressed = state.LastRaw;
+            if (dressed != null && dressed != ours && dressed != incoming && UnityGameTranslator.Common.Markup.Strip(dressed) == UnityGameTranslator.Common.Markup.Strip(ours)
+                && ResolvedIn(state, dressed, incoming, compId, store) is string fromDressed) { state.ResolvedSource = incoming; return fromDressed; }
+            string resolved = ResolvedIn(state, ours, incoming, compId, store);
+            if (resolved != null) state.ResolvedSource = incoming;
+            return resolved;
+        }
+
+        /// <summary><see cref="ResolvedInOurs"/> against one form of our answer.</summary>
+        private string ResolvedIn(ComponentTextState state, string ours, string incoming, long compId, IDictionary<string, TranslationEntry> store)
+        {
+            int p = 0;
+            while (p < ours.Length && p < incoming.Length && ours[p] == incoming[p]) p++;
+            int s = 0;
+            while (s < ours.Length - p && s < incoming.Length - p && ours[ours.Length - 1 - s] == incoming[incoming.Length - 1 - s]) s++;
+            // the cut out of any tag: a prefix ending inside one gives it to the piece, a suffix starting inside one too
+            if (p > 0)
+            {
+                int lt = ours.LastIndexOf('<', p - 1);
+                if (lt >= 0 && ours.IndexOf('>', lt) is var gt && (gt < 0 || gt >= p)) p = lt;
+            }
+            if (s > 0)
+            {
+                string tail = incoming.Substring(incoming.Length - s);
+                int close = tail.IndexOf('>'), open = tail.IndexOf('<');
+                if (close >= 0 && (open < 0 || close < open)) s -= close + 1;
+            }
+            if (p + s == 0) return null;
+            string ourPiece = ours.Substring(p, ours.Length - p - s);
+            string newPiece = incoming.Substring(p, incoming.Length - p - s);
+            // the piece replaced is a whole element of the game's markup (`<UNIT>…</UNIT>`) its text held as it is — never a
+            // run of a sentence (a save slot's lines, the source tracked there being ours already: LongYin replay) — and
+            // what stands there now is NOT of that text: the game made it (a name from its data), not its own words back
+            if (ourPiece.Length < 2 || newPiece.Length == 0 || ourPiece[0] != '<' || ourPiece[ourPiece.Length - 1] != '>'
+                || ourPiece.IndexOf('\n') >= 0
+                || state.ReadBackSource.IndexOf(ourPiece, StringComparison.Ordinal) < 0
+                || state.ReadBackSource.IndexOf(newPiece, StringComparison.Ordinal) >= 0) return null;
+            var look = TextGate.Lookup(newPiece, false, store, _host.NormalizeNumbers, _host.Variables, _host.MatchPattern, _host.GameDisplay);
+            if (look.Outcome != GateOutcome.Hit || look.Value == newPiece) return null;
+            if (_host.DebugMode && DiagnosticOnce.First("Router.resolvedInOurs", incoming))
+                _host.LogDebug($"[READBACK-RESOLVED] comp={compId} the game put '{Head40(newPiece)}' in place of '{Head40(ourPiece)}' in our answer — answered '{Head40(look.Value)}'");
+            return incoming.Substring(0, p) + look.Value + incoming.Substring(incoming.Length - s);
         }
 
         /// <summary>

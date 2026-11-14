@@ -199,6 +199,19 @@ namespace UnityGameTranslator.Core
                 return text;
             }
 
+            // Our answer read back with a piece of the game's own resolved in it (a tag it replaced by a name of its data): our
+            // sentence, the piece's translation in its place (TextRouter.ResolvedInOurs).
+            if (!isOwnUI && compId != -1 && ResolvedInOurs(compId, text, store) is string resolved)
+            {
+                _host.CountTranslated();
+                if (component != null)
+                {
+                    _host.StoreOriginal(component, text);
+                    TrackTranslation(compId, text, resolved);
+                }
+                return resolved;
+            }
+
             // A known sentence uncovered by markup this component is seen moving: its translation,
             // uncovered as far (TextRouter.Dressed). Never sent — the reveal was told above.
             if (markupMoved)

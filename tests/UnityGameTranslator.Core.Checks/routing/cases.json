@@ -1503,6 +1503,30 @@
       "file": { "[!v*0] [!v*1]": "[!v*1] [!v*0]", "Story": "Histoire", "Gold": "Or" },
       "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "Story Gold", "shows": "Histoire Or" } ],
       "queued": []
+    },
+    {
+      "id": "readback/a-tag-the-game-resolves-in-our-answer-gets-its-name-translated",
+      "why": "the game reads our answer back and replaces a tag of its own in it with a name from its data (`<ITEM>80804|2</ITEM>` becomes `<color=#FFFE51>Old Pocket Clock+</color>`): our sentence around a name the file knows — the name's translation in its place, at once, as any line the file answers (held as a new text, the line stayed half in the source language)",
+      "file": { "Gain the rare relic: <ITEM>[!v*0]|[!v*1]</ITEM>.": "Obtenez la relique rare : <ITEM>[!v*0]|[!v*1]</ITEM>.", "Old Pocket Clock+": "Vieille horloge de poche+" },
+      "steps": [
+        { "f": 29481, "t": 32.088, "c": 1, "write": "Gain the rare relic: <ITEM>80804|2</ITEM>.", "shows": "Obtenez la relique rare : <ITEM>80804|2</ITEM>." },
+        { "f": 29481, "t": 32.09, "c": 1, "write": "Obtenez la relique rare : <ITEM>80804|2</ITEM>.", "shows": "Obtenez la relique rare : <ITEM>80804|2</ITEM>." },
+        { "f": 29481, "t": 32.093, "c": 1, "write": "Obtenez la relique rare : <color=#FFFE51>Old Pocket Clock+</color>.", "shows": "Obtenez la relique rare : <color=#FFFE51>Vieille horloge de poche+</color>." },
+        { "f": 29540, "t": 33.2, "tick": true, "c": 1, "shows": "Obtenez la relique rare : <color=#FFFE51>Vieille horloge de poche+</color>." }
+      ],
+      "queued": []
+    },
+    {
+      "id": "readback/a-tag-resolved-after-the-game-coloured-our-numbers-gets-its-name-translated",
+      "why": "our answer read back with its number coloured by the game, then its tag of the game (`<SKILL>…</SKILL>`) replaced by a name of its data: the name translated in its place at once — not shown in the source language until the line is sent",
+      "file": { "<SKILL>[!v*0]</SKILL> skill needs only [!v*1] Gems to take effect.": "<SKILL>[!v*0]</SKILL> compétence ne demande que [!v*1] Gemmes pour agir.", "<SKILL>[!v*0]</SKILL> skill needs only {[!v*1]} Gems to take effect.": "<SKILL>[!v*0]</SKILL> compétence ne demande que {[!v*1]} Gemmes pour agir.", "Craft Mason": "Bâtir un maçon" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "<SKILL>50011</SKILL> skill needs only {0} Gems to take effect.", "shows": "<SKILL>50011</SKILL> skill needs only {0} Gems to take effect." },
+        { "f": 5, "t": 1.001, "c": 1, "write": "<SKILL>50011</SKILL> skill needs only 20 Gems to take effect.", "shows": "<SKILL>50011</SKILL> compétence ne demande que 20 Gemmes pour agir." },
+        { "f": 5, "t": 1.002, "c": 1, "write": "<SKILL>50011</SKILL> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir.", "shows": "<SKILL>50011</SKILL> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir." },
+        { "f": 5, "t": 1.003, "c": 1, "write": "<color=#AB52FF>Craft Mason</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir.", "shows": "<color=#AB52FF>Bâtir un maçon</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir." },
+        { "f": 9, "t": 1.1, "c": 1, "write": "<color=#AB52FF>Craft Mason</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir.", "shows": "<color=#AB52FF>Bâtir un maçon</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir." }
+      ]
     }
   ]
 }

@@ -210,6 +210,7 @@ namespace UnityGameTranslator.Core
             public string LastWithTokens;   // the game's last text here still holding tokens of its own (TextRouter.Tokens)
             public string SettledTokens;    // the last such text answered here at the end of a frame: written again, answered at once
             public bool FillsHoles;         // the game filled its holes (`{0}`) here once: a text still holding one is never answered here
+            public string ResolvedSource;   // the read-back whose game tag we answered by its name (ResolvedInOurs): written again, the same answer
             public string LastRaw;          // pre-translation, for delta computation
             public string LastTranslated;   // for display: translatedBase + translatedDelta
 

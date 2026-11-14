@@ -26,7 +26,7 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>The criterion in force. Switching it is this line.</summary>
-        internal const Candidate Active = Candidate.UnknownNotAboveKnown;
+        internal const Candidate Active = Candidate.UnknownNotAboveKnownOursKnown;
 
         /// <summary>One item kept as shown: how much content (letters, digits) it holds, and whether a blank stands inside it.</summary>
         internal struct Item

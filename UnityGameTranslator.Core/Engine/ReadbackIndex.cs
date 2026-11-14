@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using UnityGameTranslator.Common;
 using static UnityGameTranslator.Core.TextNormalization;
 
 namespace UnityGameTranslator.Core
@@ -380,18 +381,98 @@ namespace UnityGameTranslator.Core
         /// token, spaces collapsed. No minimum length, unlike the readback form: a short stat line
         /// ("Poids 1") is a line like any other here, and this index is asked about lines alone.
         /// </summary>
-        private static string LineKey(string line)
+        [ThreadStatic] private static System.Text.StringBuilder _keyBuilder;
+
+        internal static string LineKey(string line)
         {
             if (line == null) return null;
-            string s = System.Text.RegularExpressions.Regex.Replace(line, @"<[/A-Za-z][^<>]{0,63}>", "");
-            // A slot and the number the game put back in it are one token, its sign and % included
-            // on both sides (the slot may or may not have swallowed them: "[!v*0]" held "-20%").
-            s = System.Text.RegularExpressions.Regex.Replace(s, @"[-+−]?(\[![A-Za-z]+\*\d+\]|\d+([.,]\d+)*)%?", "#");
-            // Slots side by side are one run of digits once the game fills them ("[!v*0][!v*1]"
-            // shown as "2025100"), and a code in parts reads the same either way (an ISBN).
-            s = System.Text.RegularExpressions.Regex.Replace(s, @"#+", "#");
-            s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
-            return s.Length == 0 ? null : s;
+            // A scan, replacing four regular expressions that ran for every line indexed and every line read back. The results are the
+            // same, held by ReadbackIndexChecks against the expressions themselves; the classes are the socle's (`KeyChars`: a digit of
+            // any script, white space as Unicode has it), so a game's runtime no longer decides what a digit or a blank is.
+            // 1. markup out: `<` then a letter or `/`, up to 63 more characters that are no `<` nor `>`, then `>` — only when the line has one
+            string text = line.IndexOf('<') < 0 ? line : WithoutTags(line);
+            // 2, 3 and 4 in one pass: a number, or one of our slots, with its sign and % is one token `#` (a slot and the number the game put
+            // back in it are one; the slot may or may not have swallowed them: "[!v*0]" held "-20%"); tokens side by side and any `#` run are
+            // one; any run of blanks is one space
+            var s = _keyBuilder ?? (_keyBuilder = new System.Text.StringBuilder(256));
+            s.Length = 0;
+            bool lastHash = false, lastSpace = false;
+            for (int i = 0; i < text.Length;)
+            {
+                char first = text[i];
+                // only a sign, a slot's bracket or a digit can begin a token: the rest of the line is not asked
+                int end = first == '-' || first == '+' || first == '[' || first == '−' || KeyChars.IsDigit(first) ? TokenEnd(text, i) : i;
+                char c = end > i ? '#' : first;
+                i = end > i ? end : i + 1;
+                if (c == '#') { if (!lastHash) s.Append('#'); lastHash = true; lastSpace = false; }
+                else if (KeyChars.IsSpace(c)) { if (!lastSpace) s.Append(' '); lastSpace = true; lastHash = false; }
+                else { s.Append(c); lastHash = false; lastSpace = false; }
+            }
+            string key = s.ToString().Trim();
+            return key.Length == 0 ? null : key;
+        }
+
+        private static string WithoutTags(string line)
+        {
+            var s = new System.Text.StringBuilder(line.Length);
+            for (int i = 0; i < line.Length;)
+            {
+                if (line[i] == '<' && i + 1 < line.Length && (line[i + 1] == '/' || (line[i + 1] >= 'A' && line[i + 1] <= 'Z') || (line[i + 1] >= 'a' && line[i + 1] <= 'z')))
+                {
+                    int k = i + 2, run = 0;
+                    while (k < line.Length && run < 63 && line[k] != '<' && line[k] != '>') { k++; run++; }
+                    if (k < line.Length && line[k] == '>') { i = k + 1; continue; }
+                }
+                s.Append(line[i]); i++;
+            }
+            return s.ToString();
+        }
+
+        // `[-+−]?( [!letters*digits] | digits([.,]digits)* )%?` at `at`: where it ends, or `at` when nothing matches there.
+        private static int TokenEnd(string s, int at)
+        {
+            if (at < s.Length && (s[at] == '-' || s[at] == '+' || s[at] == '−'))
+            {
+                int signed = BodyEnd(s, at + 1);
+                return signed >= 0 ? PercentEnd(s, signed) : at;   // a sign no number follows is no token: the regex tried without it, and a sign is no body
+            }
+            int body = BodyEnd(s, at);
+            return body >= 0 ? PercentEnd(s, body) : at;
+        }
+
+        private static int PercentEnd(string s, int end) => end < s.Length && s[end] == '%' ? end + 1 : end;
+
+        private static int BodyEnd(string s, int p)
+        {
+            if (p >= s.Length) return -1;
+            if (s[p] == '[')
+            {
+                int k = p + 1;
+                if (k < s.Length && s[k] == '!')
+                {
+                    k++;
+                    int letters = k;
+                    while (k < s.Length && ((s[k] >= 'A' && s[k] <= 'Z') || (s[k] >= 'a' && s[k] <= 'z'))) k++;
+                    if (k > letters && k < s.Length && s[k] == '*')
+                    {
+                        k++;
+                        int digits = k;
+                        while (k < s.Length && KeyChars.IsDigit(s[k])) k++;
+                        if (k > digits && k < s.Length && s[k] == ']') return k + 1;
+                    }
+                }
+                return -1;
+            }
+            if (!KeyChars.IsDigit(s[p])) return -1;
+            int e = p;
+            while (e < s.Length && KeyChars.IsDigit(s[e])) e++;
+            // ([.,]digits+)* — a point or comma not followed by a digit is not taken
+            while (e + 1 < s.Length && (s[e] == '.' || s[e] == ',') && KeyChars.IsDigit(s[e + 1]))
+            {
+                e++;
+                while (e < s.Length && KeyChars.IsDigit(s[e])) e++;
+            }
+            return e;
         }
 
         /// <summary>

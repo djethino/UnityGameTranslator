@@ -85,6 +85,7 @@ namespace UnityGameTranslator.Core.Checks
         /// <summary>Per file: a code point used for what Unicode says of it in every script, and why.</summary>
         private static readonly Dictionary<string, Dictionary<int, string>> AllowedIn = new Dictionary<string, Dictionary<int, string>>
         {
+            ["Engine/ReadbackIndex.cs"] = new Dictionary<int, string> { [0x2212] = "the minus sign a game writes before a number (−20%): a sign of the number, which the key lifts with it" },
             ["TextShaping/RtlComposer.cs"] = new Dictionary<int, string> { [0x0300] = "stands in for a lifted tag in the bidi run: any character of class NSM would" },
             ["TextShaping/ShapingCommon.cs"] = new Dictionary<int, string> { [0x25CC] = "the dotted circle every shaper puts under a lone mark" },
             ["TextShaping/RtlText.cs"] = new Dictionary<int, string>
@@ -117,6 +118,7 @@ namespace UnityGameTranslator.Core.Checks
         private static readonly Dictionary<string, string> RangeAllowedIn = new Dictionary<string, string>
         {
             ["FontManager.Coverage.cs"] = "DrawsLatin: whether a font holds the Latin letters and digits of the mod's own English interface",
+            ["Engine/ReadbackIndex.cs"] = "LineKey: the letters of a markup tag's first character and of a slot's name (`<b>`, `[!v*0]`, `[!STR*1]`) are the FORMAT's own ASCII — the grammar of Markup.TagPattern and of the slots the mod writes — never a decision about a script",
         };
 
         private static readonly Regex RuntimeUnicode = new Regex(@"\bCharUnicodeInfo\b|\bchar\.Is(Letter|Digit|LetterOrDigit|WhiteSpace|Control|Punctuation|Symbol|Separator|Number|Upper|Lower)\s*\(");

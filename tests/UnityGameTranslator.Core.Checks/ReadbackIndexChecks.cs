@@ -18,6 +18,7 @@ namespace UnityGameTranslator.Core.Checks
         public static void Run(Action<bool, string, string> check)
         {
             Fresh(check);
+            LineKeyIsTheExpressions(check);
             Exact(check);
             Decorated(check);
             NotARealTranslation(check);
@@ -293,6 +294,72 @@ namespace UnityGameTranslator.Core.Checks
             check(silent.IsReadback("<b>Jouer</b>", false),
                 "with no log wired, the answer is the same",
                 "the log is a report, never a condition");
+        }
+
+        // The line's key is a scan; it was four regular expressions. They are kept HERE, as they were, and the scan answers the same on
+        // every character of the Basic Multilingual Plane in the places a character matters, and on a large draw of strings made of
+        // what the expressions are about (digits of three scripts, signs, slots, tags of every length near the limit, blanks).
+        private static string TheExpressions(string line)
+        {
+            if (line == null) return null;
+            string s = System.Text.RegularExpressions.Regex.Replace(line, @"<[/A-Za-z][^<>]{0,63}>", "");
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"[-+−]?(\[![A-Za-z]+\*\d+\]|\d+([.,]\d+)*)%?", "#");
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"#+", "#");
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
+            return s.Length == 0 ? null : s;
+        }
+
+        private static void LineKeyIsTheExpressions(Action<bool, string, string> check)
+        {
+            int compared = 0; string first = null;
+            void Same(string text)
+            {
+                compared++;
+                string a = TheExpressions(text), b = ReadbackIndex.LineKey(text);
+                if (a != b && first == null) first = "[" + text.Replace((char)10, (char)126) + "] expressions [" + a + "] scan [" + b + "]";
+            }
+            for (int c = 0; c <= 0xFFFF; c++)
+            {
+                if (c >= 0xD800 && c <= 0xDFFF) continue;
+                string ch = ((char)c).ToString();
+                Same("a" + ch + "b"); Same("1" + ch + "2"); Same(ch + "5"); Same("5" + ch); Same("1" + ch + "5%"); Same("[!v*1" + ch + "]"); Same("x" + ch + ch + "y");
+            }
+            var random = new Random(41);
+            string[] atoms = { "0", "7", "٣", "５", ".", ",", "%", "-", "+", "−", "[", "!", "v", "*", "]", "[!v*", "[!t*", "[!v*0]", "[!v*12]", "<", ">", "</", "<b>", "</color>", "<color=#FF0000>", "<1>", "<>", "a", "Z", "é", " ", "  ", ((char)9).ToString(), ((char)10).ToString(), " ", "　", "#", "##", "é", "中" };
+            for (int t = 0; t < 300000; t++)
+            {
+                var sb = new System.Text.StringBuilder();
+                int n = random.Next(0, 14);
+                for (int k = 0; k < n; k++) sb.Append(atoms[random.Next(atoms.Length)]);
+                Same(sb.ToString());
+            }
+            // a tag at, under and over its length limit (63 characters after the first), closed or not
+            for (int body = 55; body <= 70; body++)
+                foreach (string first1 in new[] { "a", "/", "1", "-" })
+                {
+                    string inner = first1 + new string('x', body);
+                    Same("<" + inner + ">q"); Same("<" + inner + "<>q"); Same("a<" + inner + "> 5 <" + inner);
+                }
+            Same(null); Same(""); Same("  ");
+            // what the scan costs against the expressions, on 100 000 lines of which a fifth hold markup (measured as it ran, not a ceiling)
+            var lines = new string[100000];
+            for (int k = 0; k < lines.Length; k++)
+                lines[k] = k % 5 == 0 ? "<color=#FF8C06>Name " + k + "</color>: +" + (k % 90) + "% of [!v*0] stat" : "Level " + k + " of the zone, 12.5 points";
+            double Time(Func<string, string> key, out long kb)
+            {
+                GC.Collect();
+                long a0 = GC.GetAllocatedBytesForCurrentThread();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                foreach (string line in lines) key(line);
+                double ms = watch.Elapsed.TotalMilliseconds;
+                kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                return ms;
+            }
+            double msOld = Time(TheExpressions, out long kbOld), msNew = Time(ReadbackIndex.LineKey, out long kbNew);
+            check(kbNew < kbOld, $"MEASURED on 100 000 lines: the scan {msNew:F0} ms and {kbNew} KB, the expressions {msOld:F0} ms and {kbOld} KB",
+                "a line is keyed once when indexed and once each time the game reads one back");
+            check(first == null, $"the line's key is what the four expressions made of it, on {compared} texts: every character of the Basic Multilingual Plane in the places that matter, and a large draw of the shapes they are about",
+                first ?? "a scan, held against the expressions it replaced, so a runtime that classes a digit or a blank otherwise no longer matters");
         }
     }
 }

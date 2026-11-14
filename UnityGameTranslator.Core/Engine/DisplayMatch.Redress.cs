@@ -265,6 +265,16 @@ namespace UnityGameTranslator.Core
         /// <summary>The whole text is one number's slot, as the lookup lifted it.</summary>
         private static bool IsSlot(string s) { var m = Number.Match(s); return m.Success && m.Index == 0 && m.Length == s.Length; }
 
+        /// <summary>For the checks: <see cref="IsSlot"/>.</summary>
+        internal static bool IsSlotText(string s) => IsSlot(s);
+
+        /// <summary>For the checks: whether a text opening with a tag is an element holding only slots and glue (<see cref="SlotElementEnd"/>).</summary>
+        internal static bool IsSlotElementEnd(string text)
+        {
+            int open = Markup.TagEnd(text, 0);
+            return open > 0 && SlotElementEnd(text, 0, open) > 0;
+        }
+
         /// <summary>The whole text is one variable's slot (`[!STR*0]`), as the lookup lifted it.</summary>
         private static bool IsVariableSlot(string s)
         {

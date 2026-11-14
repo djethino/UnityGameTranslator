@@ -22,19 +22,34 @@ namespace UnityGameTranslator.Core
 
         private static readonly string TagMark = ((char)0xE001).ToString();   // a lifted tag, in a skeleton
 
-        private static readonly Regex LiftedTag = new Regex(@"\[!t\*\d+\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        /// <summary>The text with each lifted tag (`[!t*N]`, ASCII digits) marked as <see cref="TagMark"/>.</summary>
+        internal static string MarkLiftedTags(string lifted)
+        {
+            if (lifted.IndexOf("[!t*", StringComparison.Ordinal) < 0) return lifted;
+            var sb = new StringBuilder(lifted.Length);
+            int i = 0;
+            while (i < lifted.Length)
+            {
+                if (lifted[i] == '[' && string.CompareOrdinal(lifted, i, "[!t*", 0, 4) == 0)
+                {
+                    int j = i + 4, digits = j;
+                    while (j < lifted.Length && lifted[j] >= '0' && lifted[j] <= '9') j++;
+                    if (j > digits && j < lifted.Length && lifted[j] == ']') { sb.Append(TagMark); i = j + 1; continue; }
+                }
+                sb.Append(lifted[i++]);
+            }
+            return sb.ToString();
+        }
 
         // The key with its tags lifted and each of them marked → the keys that hold tags and read so.
         private readonly Dictionary<string, List<string>> _byMarkupless = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
         private void ClearMarkup() => _byMarkupless.Clear();
 
-        private void EnterMarkup(string key)
+        private void EnterMarkup(string key, string lifted, List<string> tags)
         {
-            if (key.IndexOf('<') < 0) return;
-            string lifted = Markup.Extract(key, out var tags);
-            if (tags.Count == 0) return;
-            string skeleton = LiftedTag.Replace(lifted, TagMark);
+            if (tags == null || tags.Count == 0) return;
+            string skeleton = MarkLiftedTags(lifted);
             if (!_byMarkupless.TryGetValue(skeleton, out var keys)) _byMarkupless[skeleton] = keys = new List<string>();
             if (!keys.Contains(key)) keys.Add(key);
         }
@@ -51,7 +66,7 @@ namespace UnityGameTranslator.Core
 
             lock (_gate)
             {
-                if (!_byMarkupless.TryGetValue(LiftedTag.Replace(lifted, TagMark), out var keys)) return null;
+                if (!_byMarkupless.TryGetValue(MarkLiftedTags(lifted), out var keys)) return null;
                 foreach (string key in keys)
                 {
                     if (!_store.TryGetValue(key, out var entry) || !Usable(entry)) continue;

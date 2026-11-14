@@ -92,10 +92,13 @@ namespace UnityGameTranslator.Core
 
         private void Enter(string key)
         {
+            // the key's tags lifted, once: the markup rung and the composition both ask (the socle's Extract builds a list and a text)
+            List<string> tags = null; string lifted = null;
+            if (key.IndexOf('<') >= 0) lifted = Markup.Extract(key, out tags);
             EnterCase(key);
             EnterLineBreak(key);
-            EnterMarkup(key);
-            EnterComposed(key);
+            EnterMarkup(key, lifted, tags);
+            EnterComposed(key, tags);
             EnterTyping(key);
             EnterRedress(key);
             EnterExpansion(key);

@@ -36,9 +36,9 @@ namespace UnityGameTranslator.Core
         private const char TagGlue = (char)0xE001;                 // a tag, or a variable's slot: glue the line keeps
         private const string VariablePrefix = "[!STR*";        // VariableManager.Prefix — that file is Unity-side, this one is pure
 
-        private static readonly Regex Number = new Regex(@"\[!v\*(\d+)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-        private static readonly Regex NumberSlotAtEnd = new Regex(@"\[!v\*\d+\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-        private static readonly Regex VariableSlotAtEnd = new Regex(@"\[!STR\*\d+\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex Number = new Regex(@"\[!v\*([0-9]+)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex NumberSlotAtEnd = new Regex(@"\[!v\*[0-9]+\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex VariableSlotAtEnd = new Regex(@"\[!STR\*[0-9]+\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         private static readonly Regex Wrapped = new Regex(@"^(?:<[^<>]+>)+([^<>]*?)(?:<[^<>]+>)+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         private static readonly Regex AnyTag = new Regex(@"<[^<>]*>", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         private static readonly Regex OpeningTags = new Regex(@"^((?:</[^<>]*>)*)(.*)$", RegexOptions.Singleline | RegexOptions.CultureInvariant);
@@ -120,12 +120,12 @@ namespace UnityGameTranslator.Core
             }
         }
 
-        private void EnterComposed(string key)
+        private void EnterComposed(string key, List<string> tags)
         {
             ForgetCuts();
             _crossStale = true;
-            LeavePiece(key);
-            LeaveSpacing(key);
+            // a file entered whole: every index was cleared, so no key is held yet and there is nothing to leave
+            if (_sortedKeysInOrder) { LeavePiece(key); LeaveSpacing(key); }
             if (!_store.TryGetValue(key, out var entry) || !Usable(entry)) return;
 
             // The language's spacing, measured on what the file holds: lines where ONE side holds a space and the other none.
@@ -142,7 +142,7 @@ namespace UnityGameTranslator.Core
             // A piece is an entry with a letter and no tag of its own (its tags are the line's glue) — or the inside of an
             // entry wrapped whole in tags, its translation wrapped the same way: `<size=[!v*0]>道路 [!v*1]级</size>` gives
             // `道路 [!v*1]级`, which a building's tooltip shows inside its own tags.
-            bool tagged = key.IndexOf('<') >= 0 && Markup.Extract(key, out var tags) != null && tags.Count > 0;
+            bool tagged = tags != null && tags.Count > 0;
             string pieceText = !tagged ? key : Inside(key);
             if (pieceText == null) return;   // an entry holding tags of its own inside: its tranche
             string value = entry.ShownOrValue;
@@ -196,11 +196,32 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>The inside of a text wrapped whole in tags, with no tag in it; null otherwise.</summary>
-        private static string Inside(string text)
+        internal static string Inside(string text)
         {
-            if (string.IsNullOrEmpty(text)) return null;
-            var m = Wrapped.Match(text);
-            return m.Success && m.Groups[1].Length > 0 ? m.Groups[1].Value : null;
+            // `^(?:<[^<>]+>)+([^<>]*?)(?:<[^<>]+>)+$`, by a scan: a run of tags, text with no `<` nor `>`, a run of tags, the end
+            if (string.IsNullOrEmpty(text) || text[0] != '<') return null;
+            int i = TagRunEnd(text, 0);
+            if (i == 0) return null;
+            int inner = i;
+            while (i < text.Length && text[i] != '<' && text[i] != '>') i++;
+            if (i == inner || i >= text.Length || text[i] != '<') return null;
+            // `$` is the end of the text, or just before its final line break
+            int end = TagRunEnd(text, i);
+            return end > i && (end == text.Length || (end == text.Length - 1 && text[end] == '\n')) ? text.Substring(inner, i - inner) : null;
+        }
+
+        /// <summary>The end of the run of tags (`&lt;`, at least one character, no `&lt;` or `&gt;`, `&gt;`) from <paramref name="at"/>; <paramref name="at"/> when none.</summary>
+        private static int TagRunEnd(string text, int at)
+        {
+            int p = at;
+            while (p < text.Length && text[p] == '<')
+            {
+                int close = p + 1;
+                while (close < text.Length && text[close] != '<' && text[close] != '>') close++;
+                if (close == p + 1 || close >= text.Length || text[close] != '>') break;
+                p = close + 1;
+            }
+            return p;
         }
 
         /// <summary>A piece's text and translation: the entry's own, or the inside of both when it is wrapped.</summary>
@@ -576,39 +597,46 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>The flat text alone. A text with no tag and no slot IS its flat text: nothing is built (nearly every key).</summary>
-        private static string Flatten(string text)
-            => text.IndexOf('<') < 0 && text.IndexOf('[') < 0 ? text : Flatten(text, out _);
+        internal static string Flatten(string text)
+            => text.IndexOf('<') < 0 && text.IndexOf('[') < 0 ? text : FlattenText(text, null);
 
         /// <summary>Number slots and tags each made one glue character; <paramref name="map"/>[i] is where flat character i starts in the text (and map[flat.Length] its end).</summary>
-        private static string Flatten(string text, out int[] map)
+        internal static string Flatten(string text, out int[] map)
+        {
+            var m = new List<int>(text.Length + 1);
+            string flat = FlattenText(text, m);
+            m.Add(text.Length);
+            map = m.ToArray();
+            return flat;
+        }
+
+        /// <summary>The flat text; where each flat character starts in the text is written to <paramref name="m"/> when it is given.</summary>
+        private static string FlattenText(string text, List<int> m)
         {
             var built = new StringBuilder(text.Length);
-            var m = new List<int>(text.Length + 1);
             int i = 0;
             while (i < text.Length)
             {
                 if (text[i] == '[' && i + 3 < text.Length && text[i + 1] == '!' && text[i + 2] == 'v' && text[i + 3] == '*')
                 {
                     int close = text.IndexOf(']', i);
-                    if (close > 0) { m.Add(i); built.Append(Slot); i = close + 1; continue; }
+                    if (close > 0) { m?.Add(i); built.Append(Slot); i = close + 1; continue; }
                 }
                 // a game variable's slot ([!STR*N], the player's name) is glue like a tag: the line keeps it, the mod
                 // gives its value back
                 if (string.CompareOrdinal(text, i, VariablePrefix, 0, VariablePrefix.Length) == 0)
                 {
                     int close = text.IndexOf(']', i);
-                    if (close > 0) { m.Add(i); built.Append(TagGlue); i = close + 1; continue; }
+                    if (close > 0) { m?.Add(i); built.Append(TagGlue); i = close + 1; continue; }
                 }
                 // a tag never spans a line nor holds another `<` (Markup.TagPattern)
                 if (text[i] == '<')
                 {
                     int close = text.IndexOf('>', i);
-                    if (close > i + 1 && text.IndexOfAny(TagBreakers, i + 1, close - i - 1) < 0) { m.Add(i); built.Append(TagGlue); i = close + 1; continue; }
+                    if (close > i + 1 && text.IndexOfAny(TagBreakers, i + 1, close - i - 1) < 0) { m?.Add(i); built.Append(TagGlue); i = close + 1; continue; }
                 }
-                m.Add(i); built.Append(text[i]); i++;
+                m?.Add(i); built.Append(text[i]); i++;
             }
-            m.Add(text.Length);
-            map = m.ToArray();
             return built.ToString();
         }
 

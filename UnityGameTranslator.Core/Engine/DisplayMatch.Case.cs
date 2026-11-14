@@ -28,8 +28,29 @@ namespace UnityGameTranslator.Core
         private readonly Dictionary<string, string> _byCase = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, List<string>> _byCaseMore = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        // Tags (<b>, <color=…>) and slots ([!v*0]…): kept as written.
-        private static readonly Regex NotCased = new Regex(@"<[^<>]*>|\[![^\]]*\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        /// <summary>
+        /// The next span a re-casing keeps as written, at or after <paramref name="from"/>: a tag (`&lt;`, no `&lt;` or `&gt;`, `&gt;`) or a
+        /// slot (`[!` to the first `]`). The leftmost, as the pattern `&lt;[^&lt;&gt;]*&gt;|\[![^\]]*\]` found it; false when there is none.
+        /// </summary>
+        internal static bool NextKept(string s, int from, out int start, out int end)
+        {
+            for (int i = from; i < s.Length; i++)
+            {
+                if (s[i] == '<')
+                {
+                    int j = i + 1;
+                    while (j < s.Length && s[j] != '<' && s[j] != '>') j++;
+                    if (j < s.Length && s[j] == '>') { start = i; end = j + 1; return true; }
+                }
+                else if (s[i] == '[' && i + 1 < s.Length && s[i + 1] == '!')
+                {
+                    int j = s.IndexOf(']', i + 2);
+                    if (j >= 0) { start = i; end = j + 1; return true; }
+                }
+            }
+            start = end = -1;
+            return false;
+        }
 
         private void ClearCase() { _byCase.Clear(); _byCaseMore.Clear(); }
 
@@ -55,7 +76,13 @@ namespace UnityGameTranslator.Core
 
         /// <summary>The text outside its tags and slots; the text itself, with no copy, when it has none.</summary>
         private static string Uncased(string s)
-            => s.IndexOf('<') < 0 && s.IndexOf("[!", StringComparison.Ordinal) < 0 ? s : NotCased.Replace(s, "");
+        {
+            if (s.IndexOf('<') < 0 && s.IndexOf("[!", StringComparison.Ordinal) < 0) return s;
+            var sb = new StringBuilder(s.Length);
+            int at = 0;
+            while (NextKept(s, at, out int start, out int end)) { sb.Append(s, at, start - at); at = end; }
+            return sb.Append(s, at, s.Length - at).ToString();
+        }
 
         private static bool IsCased(UnicodeCategory c)
             => c == UnicodeCategory.UppercaseLetter || c == UnicodeCategory.LowercaseLetter || c == UnicodeCategory.TitlecaseLetter;
@@ -78,10 +105,10 @@ namespace UnityGameTranslator.Core
             if (s.IndexOf('<') < 0 && s.IndexOf("[!", StringComparison.Ordinal) < 0) return change(s);
             var built = new StringBuilder(s.Length);
             int at = 0;
-            foreach (Match m in NotCased.Matches(s))
+            while (NextKept(s, at, out int start, out int end))
             {
-                built.Append(change(s.Substring(at, m.Index - at))).Append(m.Value);
-                at = m.Index + m.Length;
+                built.Append(change(s.Substring(at, start - at))).Append(s, start, end - start);
+                at = end;
             }
             return built.Append(change(s.Substring(at))).ToString();
         }

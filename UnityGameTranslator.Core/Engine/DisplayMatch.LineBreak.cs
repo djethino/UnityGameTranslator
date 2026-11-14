@@ -17,8 +17,8 @@ namespace UnityGameTranslator.Core
         // The key with its break tags written as line breaks → the keys that hold the tag.
         private readonly Dictionary<string, List<string>> _byBreak = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        private static readonly Regex BreakTag = new Regex(@"<br\s*/?>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex AnyBreak = new Regex(@"<br\s*/?>|\n", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex BreakTag = new Regex(@"<[bB][rR][ \t\r\n\f\v]*/?>", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex AnyBreak = new Regex(@"<[bB][rR][ \t\r\n\f\v]*/?>|\n", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private void ClearLineBreak() => _byBreak.Clear();
 

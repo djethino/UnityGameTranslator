@@ -22,6 +22,8 @@ namespace UnityGameTranslator.Core.Checks
             WhatIsNotAnswered(check);
             TheBeginningOfALongerText(check);
             WhatACounterKeeps(check);
+            TheDigitIsTheTablesNotTheRuntimes(check);
+            TheScansAreTheOldPatterns(check);
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
             TheExpansionReadingIsTheEngines(check);
@@ -226,11 +228,9 @@ namespace UnityGameTranslator.Core.Checks
 
             // The same file with a tenth of its lines carrying tags and a number slot (rich text: most of what the case, markup,
             // composition and redress rungs index with more work). A line with tags costs several times a plain one to index.
-            // ⚠ **A RATCHET, not the target**: the aim is the half above; measured on this file the indexes allocate 128 MB against
-            // the read's 201 (0.64, on 2026-11-14; with a fifth of the lines tagged, 213 against 215 — the redress rungs 29 of
-            // those, case 67, markup 35, composition 75), so the ceiling here is the read itself — what is held is that it does not
-            // get worse. Whether to lighten the rungs that cost
-            // most or to accept it is the lead's (2026-11-14). The time is not held here.
+            // Held to the same half as the plain file (2026-11-14, on the lead's ruling: the ratchet that stood here at 0.64 was not
+            // the end state). Measured 88 MB against 201 (0.44) once the case, markup and composition rungs stopped building a
+            // pattern and a map for each key and lifted a key's tags once instead of three times. The time is not held here.
             for (int i = 0; i < lines; i += 10)
                 store["<b>" + Word(i) + "</b> [!v*0] <i>" + Word(random.Next(lines)) + "</i>"] = Line("<b>t" + i + "</b> [!v*0] <i>u" + i + "</i>");
             var tagged = new JObject();
@@ -248,9 +248,9 @@ namespace UnityGameTranslator.Core.Checks
             var taggedDisplay = new DisplayMatch(store);
             long taggedMb = (GC.GetAllocatedBytesForCurrentThread() - t0) / 1048576;
             GC.KeepAlive(taggedDisplay);
-            check(taggedMb <= taggedReadMb,
-                $"with a tenth of the lines carrying tags and a slot, the indexes allocate no more than the read does (ratchet): {taggedMb} MB against {taggedReadMb} MB",
-                "the target is half of the read's; this holds what is, so a new rung cannot make a tag-heavy file worse unnoticed");
+            check(taggedMb * 2 <= taggedReadMb,
+                $"with a tenth of the lines carrying tags and a slot, the indexes allocate at most half of what the read does: {taggedMb} MB against {taggedReadMb} MB",
+                "rich text costs the indexes several times a plain line: the rungs that read it do so without a pattern and lift a key's tags once");
         }
 
         // The redress rung with holes builds one pattern per key it tries, once, and keeps it. A game whose lines share a first
@@ -465,6 +465,73 @@ namespace UnityGameTranslator.Core.Checks
             check(differ == 0 && matched > 400,
                 $"the reading of a shown line against a key finds the pattern engine's own parts on {trials} random keys and lines ({matched} of them match)" + (differ == 0 ? "" : $"; {differ} differ, the first: {first}"),
                 "the same dress, asterisks, values, sign and percent: or the answers of the rung would move");
+        }
+
+        // A slot of the mod is `[!v*` and digits and `]`, the digits ASCII: the mod writes nothing else. The pattern that reads it
+        // used the runtime's `\d`, which takes the digits of every script (and a parse of such a digit throws): the answer
+        // depended on the game's runtime. A text that spells a slot with another script's digits is text, in every game.
+        private static void TheDigitIsTheTablesNotTheRuntimes(Action<bool, string, string> check)
+        {
+            string arabicThree = ((char)0x0663).ToString();
+            var store = new Dictionary<string, TranslationEntry>
+            {
+                ["Item [!v*" + arabicThree + "]"] = Line("Objet [!v*" + arabicThree + "]"),
+                ["Item [!v*3]"] = Line("Objet [!v*3]"),
+                ["Gold"] = Line("Or"),
+            };
+            var display = new DisplayMatch(store);
+            string answered = null; bool threw = false;
+            try { answered = display.Composed("Gold | Item [!v*" + arabicThree + "]", out _); }
+            catch (Exception) { threw = true; }
+            check(!threw, "a slot spelled with another script's digits is read without a failure", "the runtime's digit class took it for a slot of ours and a parse of it threw");
+            check(DisplayMatch.IsSlotText("[!v*3]") && !DisplayMatch.IsSlotText("[!v*" + arabicThree + "]"),
+                "a slot is ASCII digits between `[!v*` and `]`: the same in every game", "one reading of the digit, the mod's");
+            check(DisplayMatch.IsSlotElementEnd("<U>[!v*3]|[!v*4]</U>") && !DisplayMatch.IsSlotElementEnd("<U>[!v*" + arabicThree + "]</U>"),
+                "an element made of slots is made of ASCII-digit slots", "the same reading in the redress rung");
+        }
+
+        // The scans that took the place of four patterns (the spans a re-casing keeps, the inside of a text wrapped in tags, the
+        // lifted tags, the flat text without its map) read what the patterns read, on strings drawn at random from the characters
+        // that make them ambiguous. The patterns are written here as they were: the reference, no longer in the mod.
+        private static void TheScansAreTheOldPatterns(Action<bool, string, string> check)
+        {
+            var random = new Random(20261116);
+            string[] pieces = { "<", ">", "<b>", "</b>", "<>", "<a=1>", "[", "]", "[!", "[!v*0]", "[!t*12]", "[!t*]", "[!STR*3]", "ab", "A", " ", "\n", "*", "x<y", "z>w", "é" };
+            var notCased = new System.Text.RegularExpressions.Regex(@"<[^<>]*>|\[![^\]]*\]");
+            var wrapped = new System.Text.RegularExpressions.Regex(@"^(?:<[^<>]+>)+([^<>]*?)(?:<[^<>]+>)+$");
+            var lifted = new System.Text.RegularExpressions.Regex(@"\[!t\*\d+\]");
+            int trials = 20000, differ = 0;
+            string first = null;
+            for (int t = 0; t < trials; t++)
+            {
+                var sb = new System.Text.StringBuilder();
+                int n = random.Next(0, 9);
+                for (int k = 0; k < n; k++) sb.Append(pieces[random.Next(pieces.Length)]);
+                string s = sb.ToString();
+
+                // the spans kept as written
+                var oldSpans = new List<(int, int)>();
+                foreach (System.Text.RegularExpressions.Match m in notCased.Matches(s)) oldSpans.Add((m.Index, m.Index + m.Length));
+                var newSpans = new List<(int, int)>();
+                for (int at = 0; DisplayMatch.NextKept(s, at, out int a, out int b); at = b) newSpans.Add((a, b));
+                bool same = oldSpans.SequenceEqual(newSpans);
+
+                // the inside of a text wrapped whole
+                var wm = wrapped.Match(s);
+                string oldInside = wm.Success && wm.Groups[1].Length > 0 ? wm.Groups[1].Value : null;
+                same &= oldInside == DisplayMatch.Inside(s);
+
+                // the lifted tags marked
+                same &= lifted.Replace(s, "") == DisplayMatch.MarkLiftedTags(s);
+
+                // the flat text, with its map or without
+                same &= DisplayMatch.Flatten(s) == DisplayMatch.Flatten(s, out var map) && map.Length == DisplayMatch.Flatten(s, out _).Length + 1;
+
+                if (!same) { differ++; first = first ?? s.Replace("\n", "\\n"); }
+            }
+            check(differ == 0,
+                $"the four scans read what the four patterns read, on {trials} random strings" + (differ == 0 ? "" : $"; {differ} differ, the first: {first}"),
+                "the spans kept by the re-casing, the inside of a wrapped text, the lifted tags, the flat text: or the answers of a rung would move");
         }
 
         // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.

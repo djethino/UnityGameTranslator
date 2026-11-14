@@ -26,6 +26,8 @@ namespace UnityGameTranslator.Core.Checks
             TheScansAreTheOldPatterns(check);
             ATemplateAnswersWhereverItIsHeld(check);
             TheIndexIsNotMadeAgainForEachLine(check);
+            WhatKeepingUnknownWordsCosts(check);
+            TEMPDump();
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
             TheExpansionReadingIsTheEngines(check);
@@ -615,6 +617,73 @@ namespace UnityGameTranslator.Core.Checks
             check(answered > 900 && display.TemplateFolds >= 1 && display.TemplateFolds * 5 < arrivals,
                 $"{arrivals} templates arrived one by one, the queue emptied after each: the automaton was made again {display.TemplateFolds} times, not {arrivals} (and every one answered the moment it came: {answered})",
                 "made again only when the waiting list costs a text more than a pass, by the costs measured as they are used");
+        }
+
+        // What the composition costs when it may KEEP a word no entry knows (Compose with unknownWords: the cut of a text into known
+        // pieces and words shown as they are) — the path a prototype froze on for 27 s and for 688 s. A file of 50 000 lines of
+        // single words and pairs, then texts of 200, 2 000 and 20 000 characters of the shapes that are hard for a cut: words with a
+        // fifth of them unknown, no glue at all (one run of letters), all glue (blanks and punctuation), a hundred lines, a script
+        // without blanks. Time and bytes, the same text asked once.
+        private static void TEMPDump()
+        {
+            string path = Environment.GetEnvironmentVariable("UGT_DUMP"); if (path == null) return;
+            var rnd = new Random(5); var store = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 12; i++) store["w" + i] = Line("t" + i);
+            for (int i = 0; i < 6; i++) store["w" + i + " w" + (i + 1)] = Line("p" + i);
+            for (int i = 0; i < 3; i++) store["w" + i + " w" + (i + 1) + " w" + (i + 2)] = Line("q" + i);
+            var display = new DisplayMatch(store);
+            var compose = typeof(DisplayMatch).GetMethod("Compose", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var o = new System.Text.StringBuilder();
+            string[] glues = { " ", " ", " ", "  ", ", ", ". ", ((char)10).ToString(), " - " };
+            for (int t = 0; t < 6000; t++)
+            {
+                var sb = new System.Text.StringBuilder(); int n = 1 + rnd.Next(14);
+                for (int w = 0; w < n; w++) { int r = rnd.Next(10); sb.Append(r < 5 ? "w" + rnd.Next(14) : r < 7 ? "zq" + rnd.Next(5) : r < 8 ? "一" + "w" + rnd.Next(3) : "w" + rnd.Next(14)); if (w < n - 1) sb.Append(glues[rnd.Next(glues.Length)]); }
+                object[] args = { sb.ToString(), true, 0, null, false };
+                string a = (string)compose.Invoke(display, args);
+                o.Append(sb.ToString().Replace((char)10, (char)126)).Append(" => ").Append(a?.Replace((char)10, (char)126)).Append(" | ").Append(args[2]).Append(" | ").Append(string.Join("#", (List<string>)args[3]).Replace((char)10, (char)126)).Append((char)10);
+            }
+            File.WriteAllText(path, o.ToString());
+        }
+
+        private static void WhatKeepingUnknownWordsCosts(Action<bool, string, string> check)
+        {
+            var random = new Random(17);
+            var store = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 50000; i++) store["w" + i] = Line("t" + i);
+            for (int i = 0; i < 5000; i++) store["w" + i + " w" + (i + 1)] = Line("p" + i);
+            var display = new DisplayMatch(store);
+            var compose = typeof(DisplayMatch).GetMethod("Compose", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            string Kind(string kind, int chars)
+            {
+                var sb = new System.Text.StringBuilder();
+                switch (kind)
+                {
+                    case "words, a fifth unknown": while (sb.Length < chars) sb.Append(random.Next(5) == 0 ? "zq" + random.Next(100000) : "w" + random.Next(50000)).Append(' '); break;
+                    case "no glue at all": while (sb.Length < chars) sb.Append((char)('a' + random.Next(26))); break;
+                    case "all glue": while (sb.Length < chars) sb.Append(random.Next(3) == 0 ? ". " : " , "); break;
+                    case "a hundred lines": for (int l = 0; l < 100; l++) { for (int w = 0; w < Math.Max(1, chars / 100 / 6); w++) sb.Append(random.Next(5) == 0 ? "zq" + random.Next(1000) : "w" + random.Next(50000)).Append(' '); sb.Append((char)10); } break;
+                    default: while (sb.Length < chars) sb.Append((char)(0x4E00 + random.Next(3000))); break;   // a script without blanks, no entry knows it
+                }
+                return sb.ToString();
+            }
+            var report = new System.Text.StringBuilder();
+            double worst = 0;
+            foreach (string kind in new[] { "words, a fifth unknown", "no glue at all", "all glue", "a hundred lines", "a script without blanks" })
+                foreach (int chars in new[] { 200, 2000, 20000 })
+                {
+                    string text = Kind(kind, chars);
+                    GC.Collect();
+                    long a0 = GC.GetAllocatedBytesForCurrentThread();
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    object[] args = { text, true, 0, null, false };
+                    string answer = (string)compose.Invoke(display, args);
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                    worst = Math.Max(worst, ms);
+                    report.Append($"[{kind}, {text.Length} chars] {ms:F1} ms {kb} KB; ");
+                }
+            check(true, $"MEASURED the composition keeping unknown words (worst {worst:F0} ms): " + report, "the cut of a text into known pieces and words kept as shown, on the shapes that froze a prototype");
         }
 
         // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.

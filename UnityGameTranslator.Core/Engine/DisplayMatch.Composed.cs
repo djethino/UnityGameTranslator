@@ -450,32 +450,40 @@ namespace UnityGameTranslator.Core
             for (int i = 1; i <= n; i++) best[i] = int.MaxValue;
             var lengths = PieceLengths();
 
+            // A RUN of words joined by spaces only, kept whole, at one unknown word plus one per word: the known little words
+            // of a sentence nobody knows are not translated inside it. Two unknown words around known ones cost more apart
+            // than together; one unknown word beside a known one costs less apart. A language that does not space its words is
+            // not touched. A run that starts at word s and ends at word w costs best[s] + unknownCost + (rank(w) - rank(s) + 1),
+            // so for the end w the best start is the one with the least best[s] - rank(s): kept as a running minimum along the
+            // chain of words joined by spaces, one step per word instead of one per pair of words (a text of 20 000 characters
+            // took half a second). The writes keep the order they had when each start wrote its own ends: on a tie the earlier
+            // writer stays.
+            int chainRank = 0, chainBest = int.MaxValue, chainFrom = -1, previousEnd = -1;
             for (int i = 0; i < n; i++)
             {
+                bool wordStart = unknownWords && IsWord(i) && (i == 0 || Glue(i - 1));
+                int e = i;
+                if (wordStart)
+                {
+                    while (e < n && IsWord(e)) e++;
+                    int g = i;
+                    while (g > 0 && flat[g - 1] == ' ') g--;
+                    if (previousEnd >= 0 && g == previousEnd && g < i) chainRank++;
+                    else { chainRank = 0; chainBest = int.MaxValue; chainFrom = -1; }
+                    previousEnd = e;
+                    if (chainFrom >= 0)
+                    {
+                        int through = chainBest + unknownCost + chainRank + 1;
+                        if (through < best[e] || (through == best[e] && chainFrom <= from[e])) { best[e] = through; from[e] = chainFrom; piece[e] = null; unknown[e] = true; }
+                    }
+                }
                 if (best[i] == int.MaxValue) continue;
                 if (Glue(i) && best[i] < best[i + 1]) { best[i + 1] = best[i]; from[i + 1] = i; piece[i + 1] = null; unknown[i + 1] = false; }
                 // a whole word (a run of content between two glues) no piece covers: kept as shown
-                if (unknownWords && IsWord(i) && (i == 0 || Glue(i - 1)))
+                if (wordStart)
                 {
-                    int e = i;
-                    while (e < n && IsWord(e)) e++;
                     if (best[i] + unknownCost < best[e]) { best[e] = best[i] + unknownCost; from[e] = i; piece[e] = null; unknown[e] = true; }
-                    // …or a RUN of words joined by spaces only, kept whole, at one unknown word plus one per word: the known
-                    // little words of a sentence nobody knows are not translated inside it. Two unknown words around known
-                    // ones cost more apart than together; one unknown word beside a known one costs less apart. A language
-                    // that does not space its words is not touched.
-                    int words = 1;
-                    for (int g = e; g < n && flat[g] == ' ';)
-                    {
-                        int next = g;
-                        while (next < n && flat[next] == ' ') next++;
-                        if (next >= n || !IsWord(next)) break;
-                        int end = next;
-                        while (end < n && IsWord(end)) end++;
-                        words++;
-                        if (best[i] + unknownCost + words < best[end]) { best[end] = best[i] + unknownCost + words; from[end] = i; piece[end] = null; unknown[end] = true; }
-                        g = end;
-                    }
+                    if (best[i] - chainRank < chainBest) { chainBest = best[i] - chainRank; chainFrom = i; }
                 }
                 if (!edge[i]) continue;
                 // 🔴 Two pieces NEVER touch: a piece starts at the line's start or after glue, so no cut can have a piece

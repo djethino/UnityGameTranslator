@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -91,8 +92,18 @@ namespace UnityGameTranslator.Core.UI.Components
             return width > 1f ? width : fallback;
         }
 
+        /// <summary>
+        /// The same strip with each chip PRESSABLE: the passages of a sentence as pills under its preview, the words of a translation
+        /// one pill each while somebody picks the ones to link. <paramref name="pressed"/> is told the index of the chip pressed, in
+        /// the order given; the chip lights on hover and dips on press like a control (<see cref="Host.Pressed"/>) — a native
+        /// `Button`, whose click reaches the code on IL2CPP as every button's does, never a handler of ours the engine would not find.
+        /// </summary>
+        public static Host CreatePressable(Host parent, string name, List<Badge> badges, float availableWidth,
+                                           Action<int> pressed, Surface under = Surface.Card)
+            => new Host(Create(parent.Object, name, badges, availableWidth, under, pressed ?? throw new ArgumentNullException(nameof(pressed))));
+
         internal static GameObject Create(GameObject parent, string name, List<Badge> badges,
-                                        float availableWidth, Surface under = Surface.Card)
+                                        float availableWidth, Surface under = Surface.Card, Action<int> pressed = null)
         {
             var strip = UIFactory.CreateVerticalGroup(parent, name, false, false, true, true, Gap,
                                                       default, default, TextAnchor.UpperLeft);
@@ -135,6 +146,13 @@ namespace UnityGameTranslator.Core.UI.Components
                 }
 
                 chips[i].transform.SetParent(row.transform, false);
+                if (pressed != null)
+                {
+                    int index = i;
+                    // the chip's surface took no click when it was only a label's background
+                    chips[i].GetComponent<Image>().raycastTarget = true;
+                    new Host(chips[i]).Pressed(() => pressed(index));
+                }
             }
 
             return strip;

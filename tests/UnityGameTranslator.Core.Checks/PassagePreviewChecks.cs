@@ -25,6 +25,8 @@ namespace UnityGameTranslator.Core.Checks
                 "a passage over words the game wrapped in tags is the words, not the tags", "positions are the clear text's");
             check(PassagePreview.Render("a <b>b</b> c", new[] { P(0, 8) }) == "<color=#00BCD4>a b</color> c",
                 "a passage straddling a tag opens at its first shown character and closes at its last", "a <b>b</b> = 0..8");
+            check(PassagePreview.Render("<b>x</b> y", new[] { P(0, 4) }) == "<color=#00BCD4>x</color> y",
+                "a passage that begins inside a tag opens at the first character shown", "the colour would be lost on a character that is not drawn");
             check(PassagePreview.Render("a<b></b>c", new[] { P(1, 7) }) == "ac", "a passage wholly inside tags shows nothing and leaves no colour tag behind", "nothing to colour");
 
             // a sign that closes nothing is a character: the socle's rule of a tag

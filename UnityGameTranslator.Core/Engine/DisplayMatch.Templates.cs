@@ -60,13 +60,14 @@ namespace UnityGameTranslator.Core
         private readonly ShapedMemo<string> _tokenMemo = new ShapedMemo<string>();
         private readonly ShapedMemo<string> _textOfMemo = new ShapedMemo<string>();
         private int _textDepth;
+        private int _templateGeneration;   // moves when the templates are cleared: an automaton made meanwhile is the old file's
 
         private static readonly char[] MarkupSigns = { '<', '>', '\n' };   // what a value standing for a number never holds
 
         private void ClearTemplates()
         {
             _templateOf.Clear(); _templatesBySequence.Clear(); _arrivedTemplates.Clear();
-            _anchors = new AnchorAutomaton(); _anchored = 0;
+            _anchors = new AnchorAutomaton(); _anchored = 0; _templateGeneration++;
             ForgetTemplates();
         }
 
@@ -104,10 +105,41 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>
-        /// The scene changed: a moment where the templates that came since the file was entered are folded into the automaton —
-        /// the list read beside it costs a text more with each one, and nothing is waiting on the frame.
+        /// The templates that came since the file was entered, folded into the automaton: the list read beside it costs a text more
+        /// with each one (about 15–20 ns an anchor, a pass of the automaton about 3 µs: 150 to 190 waiting cost a text what the
+        /// automaton does). Said at the two moments the work is done — a scene change (<see cref="SceneChanged"/>) and the
+        /// translation worker emptying its queue (<see cref="Settle"/>): events, never a count or a delay.
+        ///
+        /// The automaton is made WITHOUT the lock a text is asked under (20–40 ms at 20 000 templates: a hitch on the main thread
+        /// otherwise) and put in its place under it, unless the file was entered again meanwhile; a template that arrived while it
+        /// was being made stays in the list.
         /// </summary>
-        private void FoldTemplates() { if (_arrivedTemplates.Count > 0) BuildTemplateIndex(); }
+        private void FoldTemplates()
+        {
+            List<Template> met; int generation;
+            lock (_gate)
+            {
+                if (_arrivedTemplates.Count == 0) return;
+                met = new List<Template>(_templatesBySequence);
+                generation = _templateGeneration;
+            }
+            var anchors = new AnchorAutomaton();
+            foreach (var template in met) anchors.Add(template.Anchor, template.Sequence);
+            anchors.Build();
+            lock (_gate)
+            {
+                if (generation != _templateGeneration) return;
+                _anchors = anchors;
+                _anchored = met.Count;
+                _arrivedTemplates.RemoveAll(t => t.Sequence < met.Count);
+            }
+        }
+
+        /// <summary>
+        /// The translation worker has emptied its queue — a series of lines has arrived and nothing more is coming for now: the
+        /// templates among them are folded into the automaton (the work, not the clock, says when).
+        /// </summary>
+        public void Settle() => FoldTemplates();
 
         // ── a key read as a template ─────────────────────────────────────────────────────────────
 

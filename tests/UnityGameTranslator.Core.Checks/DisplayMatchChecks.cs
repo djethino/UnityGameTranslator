@@ -570,8 +570,17 @@ namespace UnityGameTranslator.Core.Checks
             var beside = Answers(late);
             late.SceneChanged();
             var folded = Answers(late);
+            // …and the same by the other event: the worker emptying its queue
+            var otherStore = new Dictionary<string, TranslationEntry>(half.Where(kv => !keys.Contains(kv.Key) || keys.IndexOf(kv.Key) % 2 == 0).ToDictionary(kv => kv.Key, kv => kv.Value));
+            var other = new DisplayMatch(otherStore);
+            foreach (var key in keys.Where((k, n) => n % 2 == 1)) { otherStore[key] = entries[key]; other.Added(key); }
+            int waiting = other.TemplatesWaiting;
+            other.Settle();
+            var settled = Answers(other);
 
             int answered = expected.Count(a => a != null);
+            check(waiting > 100 && other.TemplatesWaiting == 0 && expected.SequenceEqual(settled),
+                $"the worker emptying its queue folds the {waiting} waiting templates in, and the answers are the same", "the second event that rebuilds the index of the anchors");
             check(expected.SequenceEqual(beside) && expected.SequenceEqual(folded) && answered > 300 && late.TemplatesWaiting == 0,
                 $"the same {texts.Count} texts get the same answers from the file entered whole, from half of it with the rest arrived (read beside the automaton), and once a scene change folded them in ({answered} answered; {keys.Count / 2} arrived)",
                 "no text may answer differently by where its template's key is held");

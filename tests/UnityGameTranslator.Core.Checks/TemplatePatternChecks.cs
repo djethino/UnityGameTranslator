@@ -217,7 +217,9 @@ namespace UnityGameTranslator.Core.Checks
         // The automaton of the anchors, alone: what it costs to build and to KEEP (allocated while building, and what stays: a table entry, two links and the ends of a node,
         // about 60 bytes — the heap's own count of what is retained is too coarse at this size and went negative), for the anchors of three kinds of text — words of Latin letters, words of
         // two to four characters from a script of three thousand, and anchors of ONE character — at 20 000 templates; and what a
-        // text costs. Then the templates that ARRIVE after the file was entered: read beside the automaton in a list, whose cost per
+        // text costs. ⚠ The memory KEPT is an ESTIMATE (a node is a table entry, two links and the ends: about 60 bytes), not a
+        // measure: the heap's own count of what is retained (GC.GetTotalMemory) came out negative and nil at this size. What is
+        // held is the whole index's allocation against a file read (DisplayMatchChecks.WhatItCosts). Then the templates that ARRIVE after the file was entered: read beside the automaton in a list, whose cost per
         // text is measured against the automaton's to say how many arrivals make the list as dear.
         private static void WhatTheAutomatonCosts(Action<bool, string, string> check)
         {

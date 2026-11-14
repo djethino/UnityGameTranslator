@@ -5877,6 +5877,10 @@ namespace UnityGameTranslator.Core
                         NoteAttempt(0, 0);
                     }
 
+                    // The queue is empty: the series of lines that arrived is complete, and the templates among them are folded
+                    // into the index of the anchors (DisplayMatch.Settle), off the lock a text is looked up under.
+                    if (_queue.Count == 0) DisplayMatch.For(TranslationCache)?.Settle();
+
                     // Nothing to clean up: the item left the pending map at dequeue, and it carries
                     // everything else with it.
                 }

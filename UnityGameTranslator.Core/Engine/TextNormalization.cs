@@ -178,9 +178,6 @@ namespace UnityGameTranslator.Core
         internal const string PlaceholderPrefix = "[!v*";
         internal const string PlaceholderSuffix = "]";
 
-        internal static readonly Regex NumberPattern = new Regex(
-            @"(?<!\[!v\*)(-?\d+(?:[.,]\d+)?%?)",
-            RegexOptions.Compiled);
 
         // Markup tags (<b>, <color=…>) and their [!t*N] placeholders live in the socle's Markup since
         // 2026-09-23: Backends moved there, and it is the one that lifts and restores them.
@@ -197,45 +194,17 @@ namespace UnityGameTranslator.Core
             return Common.LineEndings.ToLf(text);
         }
 
-        public static string ExtractNumbersToPlaceholders(string text, out List<string> extractedNumbers)
-        {
-            extractedNumbers = new List<string>();
-
-            if (string.IsNullOrEmpty(text))
-                return text;
-
-            var matches = NumberPattern.Matches(text);
-            if (matches.Count == 0)
-                return text;
-
-            var numbersWithIndex = new List<Tuple<string, int, int>>();
-            foreach (Match match in matches)
-            {
-                if (!IsPartOfHexColor(text, match.Index, match.Length)
-                    && !IsInsidePlaceholder(text, match.Index))
-                {
-                    numbersWithIndex.Add(Tuple.Create(match.Value, match.Index, match.Length));
-                }
-            }
-
-            if (numbersWithIndex.Count == 0)
-                return text;
-
-            foreach (var num in numbersWithIndex)
-            {
-                extractedNumbers.Add(num.Item1);
-            }
-
-            var result = new StringBuilder(text);
-            for (int i = numbersWithIndex.Count - 1; i >= 0; i--)
-            {
-                var num = numbersWithIndex[i];
-                result.Remove(num.Item2, num.Item3);
-                result.Insert(num.Item2, $"{PlaceholderPrefix}{i}{PlaceholderSuffix}");
-            }
-
-            return result.ToString();
-        }
+        /// <summary>
+        /// The numbers of a text lifted into slots (<c>[!v*0]</c>…). The rule is the socle's (<c>Common.KeyShape</c>), written once
+        /// for the mod, the Manager and the site: with no regular expression and no runtime digit here — the same text gives the
+        /// same key in every game. A text with no number comes back as the same string, and the numbers as ONE shared empty list,
+        /// so the answer is read, never added to.
+        ///
+        /// ⚠ The socle's key also puts line endings in LF first; every caller of this already did (<see cref="NormalizeLineEndings"/>
+        /// a line above its call), where it changes nothing.
+        /// </summary>
+        public static string ExtractNumbersToPlaceholders(string text, out IReadOnlyList<string> extractedNumbers)
+            => Common.KeyShape.Of(text, true, out extractedNumbers);
 
         /// <summary>
         /// Replace [!v*N] placeholders with live numbers captured by ResolveDisplayedText.
@@ -248,78 +217,11 @@ namespace UnityGameTranslator.Core
         /// </summary>
         public static string RestoreNumbersFromPlaceholders(string text, IDictionary<int, string> numbersByIndex)
         {
-            if (string.IsNullOrEmpty(text) || numbersByIndex == null || numbersByIndex.Count == 0)
-                return text;
-
-            string result = text;
-            foreach (var kv in numbersByIndex)
-                result = result.Replace($"{PlaceholderPrefix}{kv.Key}{PlaceholderSuffix}", kv.Value);
-            return result;
+            return Common.KeyShape.Restore(text, numbersByIndex);
         }
 
-        public static string RestoreNumbersFromPlaceholders(string text, List<string> numbers)
-        {
-            if (string.IsNullOrEmpty(text) || numbers == null || numbers.Count == 0)
-                return text;
-
-            string result = text;
-            for (int i = 0; i < numbers.Count; i++)
-            {
-                result = result.Replace($"{PlaceholderPrefix}{i}{PlaceholderSuffix}", numbers[i]);
-            }
-            return result;
-        }
-
-        internal static bool IsPartOfHexColor(string text, int index, int length)
-        {
-            for (int i = index - 1; i >= 0 && i >= index - 8; i--)
-            {
-                char c = text[i];
-                if (c == '#')
-                    return true;
-                if (!IsHexChar(c))
-                    break;
-            }
-            return false;
-        }
-
-        internal static bool IsHexChar(char c)
-        {
-            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-        }
-
-        /// <summary>
-        /// Check if a number at the given index is inside a [!v*N] placeholder.
-        /// </summary>
-        internal static bool IsInsidePlaceholder(string text, int index)
-        {
-            // Look backwards for "[!v*" or "[!STR*" patterns
-            // Protects numbers inside [!v*0], [!STR*0] from being extracted — the only slots a
-            // number extraction ever meets (tags are lifted later, when a line is sent)
-            for (int i = index - 1; i >= Math.Max(0, index - 8); i--)
-            {
-                // Check for [!v* (4 chars)
-                if (i >= 3 && text[i] == '*' && text[i - 1] == 'v' && text[i - 2] == '!' && text[i - 3] == '[')
-                {
-                    for (int j = index; j < Math.Min(text.Length, index + 4); j++)
-                    {
-                        if (text[j] == ']') return true;
-                        if (!TextShaping.UnicodeInfo.IsDigit(text[j])) break;
-                    }
-                }
-                // Check for [!STR* (6 chars)
-                if (i >= 5 && text[i] == '*' && text[i - 1] == 'R' && text[i - 2] == 'T' && text[i - 3] == 'S'
-                    && text[i - 4] == '!' && text[i - 5] == '[')
-                {
-                    for (int j = index; j < Math.Min(text.Length, index + 4); j++)
-                    {
-                        if (text[j] == ']') return true;
-                        if (!TextShaping.UnicodeInfo.IsDigit(text[j])) break;
-                    }
-                }
-            }
-            return false;
-        }
+        public static string RestoreNumbersFromPlaceholders(string text, IReadOnlyList<string> numbers)
+            => Common.KeyShape.Restore(text, numbers);
 
         /// <summary>
         /// Check if a normalized text is a "natural identity" — contains only digits,

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json.Linq;
 
 namespace UnityGameTranslator.Core.Checks
 {
@@ -22,6 +24,8 @@ namespace UnityGameTranslator.Core.Checks
         {
             LineEndings(check);
             Numbers(check);
+            TheKeyIsTheSocles(check);
+            WhatTheKeyCosts(check);
             TagAndNumberSlots(check);
             Letters(check);
             ReadbackForm(check);
@@ -92,6 +96,66 @@ namespace UnityGameTranslator.Core.Checks
             check(TextNormalization.NormalizeLineEndings("") == ""
                   && TextNormalization.NormalizeLineEndings(null) == null,
                 "nothing in, nothing out", "a text that is not there is not an error");
+        }
+
+        // The façade says what the socle says, on the 3 000 vectors it holds (produced by the mod's own function before the
+        // function became a façade): the key, the numbers, and the text with its slots filled back.
+        private static void TheKeyIsTheSocles(Action<bool, string, string> check)
+        {
+            string path = null;
+            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null && path == null; dir = dir.Parent)
+            {
+                string candidate = Path.Combine(dir.FullName, "common", "corpus", "data", "key-vectors.json");
+                if (File.Exists(candidate)) path = candidate;
+            }
+            check(path != null, "the socle's key vectors are found", "this check reads them; without them, it proves nothing");
+            if (path == null) return;
+
+            int held = 0, differ = 0;
+            string first = null;
+            foreach (JArray row in (JArray)JObject.Parse(File.ReadAllText(path))["rows"])
+            {
+                string input = (string)row[0];
+                string key = TextNormalization.ExtractNumbersToPlaceholders(TextNormalization.NormalizeLineEndings(input), out var numbers);
+                var expected = ((JArray)row[2]).ToObject<List<string>>();
+                string restored = TextNormalization.RestoreNumbersFromPlaceholders(key, numbers);
+                bool same = key == (string)row[1] && string.Join("", numbers) == string.Join("", expected)
+                            && key.Trim() == (string)row[3] && restored == (string)row[4];
+                if (same) held++; else { differ++; first = first ?? input; }
+            }
+            check(differ == 0 && held >= 3000,
+                $"the key a text gets, its numbers and its restored text are the socle's on {held} vectors" + (differ == 0 ? "" : $" ({differ} differ, the first: {first})"),
+                "one rule written once; the mod's function is a façade over it");
+        }
+
+        // The key of a text is made on the path of EVERY text of every frame: this is what that costs, measured here so the
+        // next change to it is compared with a number of this process, not with a feeling.
+        private static void WhatTheKeyCosts(Action<bool, string, string> check)
+        {
+            var random = new Random(5);
+            var texts = new List<string>();
+            for (int i = 0; i < 20000; i++)
+                texts.Add(i % 4 == 0 ? "Level " + random.Next(100) + " of " + random.Next(100) + ", " + random.Next(1000) + " gold"
+                        : i % 4 == 1 ? "<color=#FF0000>Warning</color> " + random.Next(10) + "%"
+                        : "Press the button to continue number " + (i % 7 == 0 ? "" : "none ") + "w" + i);
+            int slots = 0;
+            for (int pass = 0; pass < 2; pass++)   // the first pass warms the code; the second is the one reported
+            {
+                GC.Collect();
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                slots = 0;
+                foreach (string text in texts)
+                {
+                    string key = TextNormalization.ExtractNumbersToPlaceholders(text, out var numbers);
+                    slots += numbers.Count + key.Length % 2;
+                }
+                watch.Stop();
+                if (pass == 1)
+                    check(slots > 0,
+                        $"MEASURED on {texts.Count} texts (a quarter with three numbers, a quarter with a coloured word and a percentage, the rest with none): {watch.Elapsed.TotalMilliseconds:F1} ms, {(GC.GetAllocatedBytesForCurrentThread() - allocated) / 1024} KB allocated",
+                        "the key of a text, on the path of every text of every frame");
+            }
         }
 
         private static void Numbers(Action<bool, string, string> check)

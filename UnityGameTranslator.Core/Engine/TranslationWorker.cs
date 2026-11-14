@@ -171,7 +171,7 @@ namespace UnityGameTranslator.Core
             // to equal one of our labels would swallow it whole ("Current Translation" →
             // "[!STR*0]") and poison that cache entry for good.
             string normalizedOriginal = TextGate.KeyShape(originalText, isOwnUI, ctx.Variables, ctx.NormalizeNumbers,
-                out List<KeyValuePair<int, string>> workerExtractedVars, out List<string> extractedNumbers);
+                out List<KeyValuePair<int, string>> workerExtractedVars, out IReadOnlyList<string> extractedNumbers);
 
             // Check cache first (another request might have already translated this)
             string translation = null;

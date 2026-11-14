@@ -4258,7 +4258,7 @@ namespace UnityGameTranslator.Core
             var result = new DisplayedTextResolution();
 
             string normalized = NormalizeLineEndings(displayedText);
-            List<string> liveNumbers = null;
+            IReadOnlyList<string> liveNumbers = null;
             if (Config.normalize_numbers)
                 normalized = ExtractNumbersToPlaceholders(normalized, out liveNumbers);
 
@@ -4684,7 +4684,7 @@ namespace UnityGameTranslator.Core
         /// Negotiation.SendSeed).
         /// </summary>
         private static void RunRetranslation(RetranslateRequest request, string normalizedKey,
-            List<string> extractedNumbers, List<KeyValuePair<int, string>> extractedVars,
+            IReadOnlyList<string> extractedNumbers, List<KeyValuePair<int, string>> extractedVars,
             string originalText, List<object> componentsToUpdate)
         {
             // The worker re-normalizes what it dequeues, and a cache key is already normalized — so

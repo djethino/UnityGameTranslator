@@ -224,7 +224,7 @@ namespace UnityGameTranslator.Core
             }
 
             string normalizedText = KeyShape(text, isOwnUI, variables, normalizeNumbers,
-                out List<KeyValuePair<int, string>> extractedVars, out List<string> extractedNumbers);
+                out List<KeyValuePair<int, string>> extractedVars, out IReadOnlyList<string> extractedNumbers);
 
             // A rung that found the line equal to its own key: known, but the pattern rung below
             // is still tried before saying so (see the class remarks: the shape the tracking path had).
@@ -419,7 +419,7 @@ namespace UnityGameTranslator.Core
         /// this out until 2026-09-11; three copies of an order are three places for it to drift.
         /// </summary>
         public static string KeyShape(string text, bool isOwnUI, IVariableSubstitution variables, bool normalizeNumbers,
-            out List<KeyValuePair<int, string>> extractedVars, out List<string> extractedNumbers)
+            out List<KeyValuePair<int, string>> extractedVars, out IReadOnlyList<string> extractedNumbers)
         {
             extractedVars = null;
             extractedNumbers = null;
@@ -473,10 +473,10 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>Numbers back first, then variables — the reverse of the extraction.</summary>
-        public static string RestoreSlots(string value, List<string> numbers, List<KeyValuePair<int, string>> vars, IVariableSubstitution variables)
+        public static string RestoreSlots(string value, IReadOnlyList<string> numbers, List<KeyValuePair<int, string>> vars, IVariableSubstitution variables)
             => Restore(value, numbers, vars, variables);
 
-        private static string Restore(string value, List<string> numbers, List<KeyValuePair<int, string>> vars, IVariableSubstitution variables)
+        private static string Restore(string value, IReadOnlyList<string> numbers, List<KeyValuePair<int, string>> vars, IVariableSubstitution variables)
         {
             string result = (numbers != null && numbers.Count > 0)
                 ? RestoreNumbersFromPlaceholders(value, numbers)

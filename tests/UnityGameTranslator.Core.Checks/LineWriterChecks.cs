@@ -237,6 +237,16 @@ namespace UnityGameTranslator.Core.Checks
             check(keptLink.Refused == null && keptLink.Value == "Ramassez [!g*0]." && keptLink.Fields.Links[0].By == "H" && keptLink.Fields.Links[0].Was == "la pièce d'étoile",
                 "a link a person set is kept when its exact words are found once", "the machine never replaces a person's decision");
 
+            // a term the retranslation wraps in a sign or a tag is still found (the socle's word edge, 0a7440c: a `*` or a `<b>` is no letter of the word)
+            var starred = LineWriter.Retranslated("Collect the Star Coin.", collect, "Ramassez *la pièce d'étoile*.", index, world);
+            var tagged = LineWriter.Retranslated("Collect the Star Coin.", collect, "Ramassez <b>la pièce d'étoile</b>.", index, world);
+            check(starred.Refused == null && starred.Value == "Ramassez *[!g*0]*." && starred.Fields.Links.Count == 1 && starred.LinksLost.Count == 0
+                  && tagged.Refused == null && tagged.Value == "Ramassez <b>[!g*0]</b>." && tagged.Fields.Links.Count == 1 && tagged.LinksLost.Count == 0,
+                "a link a person set is found again when the new words wear `*` or a tag", "it was LOST before the word edge was Unicode's: UAX #14 stuck `*` and `<` to the letters");
+            var machineStarred = LineWriter.Retranslated("Not enough Star Coin!", sentence, "Il manque des *pièces d'étoile* !", index, world);
+            check(machineStarred.Refused == null && machineStarred.Value == "Il manque des *[!g*0]* !" && machineStarred.Fields.Links.Count == 1,
+                "…and so is the machine's own", "the same word edge");
+
             var lost = LineWriter.Retranslated("Collect the Star Coin.", collect, "Prenez la monnaie.", index, world);
             check(lost.Refused == null && lost.Value == "Prenez la monnaie." && lost.LinksLost.Count == 1 && lost.LinksLost[0].To == "Star Coin",
                 "a link a person set whose words are not found again is lost, and named", "said, never dropped in silence");

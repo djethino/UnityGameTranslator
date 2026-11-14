@@ -17,8 +17,13 @@ namespace UnityGameTranslator.Core.Checks
     /// | <c>DisplayMatch.IsContent</c> | is this a CONTENT character of a line the composition cuts (not glue: a letter, mark, digit — a script with no space included)? | the cut into pieces (<c>Composed</c>) |
     /// | <c>TextNormalization.IsWordCategory</c> | does this look like a LETTER (letter, mark, private use) for counting letters of a text and for the space between two translated words? | read-back detection, the join's spacing |
     ///
-    /// **Same question, two answers written by hand**: <c>WordGlue.IsGlued</c> and the line-break class — the socle's own note says
-    /// the first IS the second read as yes/no. Held equal on every code point below; the socle may then read the table once.
+    /// **Same question, but no longer the same answer** (the socle, 0a7440c): <c>WordGlue.IsGlued</c> is the line-break class read as yes/no
+    /// AND a Word_Break value that is a word's own — UAX #14 answers « where may a LINE break », which glued 6 388 signs to letters. What is
+    /// held, on every code point below: WordGlue never sticks where the line breaker does not (the inclusion), and where the line breaker
+    /// sticks and WordGlue does not, the groups « line-break glued, not WordGlue » say what those characters are, one group at a time.
+    /// <b>The Core reads WordGlue nowhere itself</b> — only through the socle's <c>LinkFinding.Find</c> (<c>LineWriter</c>, a person's correction or a
+    /// retranslation) — and reads the line breaker directly (the composition's edges, the whole-word rule of the templates, the fit of a text):
+    /// the line breaker's answers did not change, so neither did the cut.
     /// **Different questions on purpose**: a content character of a CUT includes the ideographs (they are the words of a script
     /// that writes no space: the cut finds its pieces among them), a glued one does not (a term may begin between two of them).
     /// What they disagree on is listed below, short, and read: a change of it is a Unicode moved to or a rule changed, and
@@ -67,7 +72,10 @@ namespace UnityGameTranslator.Core.Checks
                 bool content = DisplayMatch.IsContent(s, 0);
                 bool letterLike = TextNormalization.IsWordCategory(category);
 
-                if (glued != lineBreakGlued && gluedVsClass.Count < 5) gluedVsClass.Add("U+" + cp.ToString("X4"));
+                // WordGlue is a LINE-BREAK class that is glued AND a Word_Break value that is a word's own (the socle, 0a7440c): never glued where the line
+                // breaker does not glue; where it glues and WordGlue does not, the signs and tags UAX #14 sticks to letters (listed below)
+                if (glued && !lineBreakGlued && gluedVsClass.Count < 5) gluedVsClass.Add("U+" + cp.ToString("X4"));
+                if (lineBreakGlued && !glued) Add(disagree, "line-break glued, not WordGlue", category);
 
                 // Only the general category of the two sides is kept: the table is read by a person, in words.
                 if (content && !glued) Add(disagree, "content, not glued", category);
@@ -77,8 +85,8 @@ namespace UnityGameTranslator.Core.Checks
             }
 
             check(gluedVsClass.Count == 0,
-                $"WordGlue.IsGlued and the line-break classes agree on all {looked} code points" + (gluedVsClass.Count == 0 ? "" : ", not on " + string.Join(", ", gluedVsClass)),
-                "the same data, read twice: the socle's note says so, and this is what holds it (one reading can then replace the other)");
+                $"WordGlue.IsGlued holds only where the line-break classes glue, on all {looked} code points" + (gluedVsClass.Count == 0 ? "" : ", not on " + string.Join(", ", gluedVsClass)),
+                "the inclusion that is left of « the same data read twice »: a character WordGlue sticks into a word is one the line breaker sticks too; the converse is the group « line-break glued, not WordGlue » below");
 
             // The disagreements that are meant, read once (Unicode 18.0.0). A change of any count is a table moved or a rule changed.
             // (Unicode 18.0.0, pinned with every table of the project.)
@@ -91,20 +99,27 @@ namespace UnityGameTranslator.Core.Checks
                 ["content, not glued: DecimalDigitNumber"] = 10,   // full-width digits (class ID): written without a space
                 ["content, not glued: LetterNumber"] = 16,   // number letters of ideographic scripts (class ID)
                 ["content, not glued: LowercaseLetter"] = 26,   // full-width latin small letters (class ID)
-                ["content, not glued: ModifierLetter"] = 31,   // ideographic and kana modifiers (class ID / CJ)
+                ["content, not glued: ModifierLetter"] = 45,   // ideographic and kana modifiers (class ID / CJ), and 14 the line breaker glues (U+3035, the Small Kana Extension's tone marks): Word_Break Katakana or Other, kana is not a word's own letter
                 ["content, not glued: NonSpacingMark"] = 154,   // marks of scripts that write no space (class CM there is glued; these are others)
-                ["content, not glued: OtherLetter"] = 125258,   // ideographs, kana, Hangul syllables of the unspaced blocks, Thai, Lao, Khmer, Myanmar: THE words of a script that writes no space — a cut finds its pieces among them, a term may begin between two
-                ["content, not glued: OtherNumber"] = 77,   // ideographic numbers (class ID)
+                ["content, not glued: OtherLetter"] = 125734,   // ideographs, kana, Hangul syllables of the unspaced blocks, Thai, Lao, Khmer, Myanmar, and (476, new) the Khitan small script, U+18B00 on: THE words of a script that writes no space — a cut finds its pieces among them, a term may begin between two
+                ["content, not glued: OtherNumber"] = 914,   // ideographic numbers (class ID: 77), and 837 the line breaker glues (², ³, ¼, ⑤, ⁹, ₂): Word_Break Other, not a number written in a word — a term may stand against them
                 ["content, not glued: SpacingCombiningMark"] = 59,   // vowel signs of scripts that write no space
                 ["content, not glued: UppercaseLetter"] = 26,   // full-width latin capitals (class ID)
                 ["glued, not content: ConnectorPunctuation"] = 4,   // line-break class AL for some connectors: stuck into words for a term, glue between pieces for a cut
-                ["glued, not content: Control"] = 59,   // controls the line breaker folds into a word (class CM): the cut takes the game's invisible characters out beside tags (WithoutControls)
-                ["glued, not content: DashPunctuation"] = 2,   // class AL dashes
                 ["glued, not content: Format"] = 149,   // format characters (class CM / AL): invisible
-                ["glued, not content: MathSymbol"] = 987,   // signs the line breaker calls alphabetic (class AL): never content of a line
-                ["glued, not content: ModifierSymbol"] = 114,   // idem
-                ["glued, not content: OtherPunctuation"] = 181,   // idem
-                ["glued, not content: OtherSymbol"] = 4897,   // symbols and pictographs (class AL / ID-alphabetic): glue between pieces, not words
+                ["glued, not content: ModifierSymbol"] = 57,   // the modifier signs Unicode counts in a word (Word_Break ALetter: ¸, ˂ to ˅, ˒ to ˗, tone letters): glued for a term, glue between pieces for a cut
+                ["glued, not content: OtherPunctuation"] = 6,   // the punctuation Unicode counts in a word: Armenian apostrophe and emphasis marks (U+055A to 055C, 055E), Hebrew geresh (U+05F3), Arabic decimal separator (U+066B)
+                ["glued, not content: OtherSymbol"] = 130,   // the circled and squared Latin letters (U+24B6 to 24E9, U+1F130 to 1F189): Word_Break ALetter, letters in a symbol's shape
+                // WHERE THE SOCLE'S NEW WORD READING (0a7440c: the line-break class AND a Word_Break that is a word's own) STICKS LESS THAN THE LINE BREAKER, read one group at a time:
+                ["line-break glued, not WordGlue: Control"] = 59,   // C0, DEL and C1 controls: UAX #14 folds them into a word (class CM); no control is a word's letter
+                ["line-break glued, not WordGlue: DashPunctuation"] = 2,   // U+2015 and U+2E1A (class AL): a dash is not a letter
+                ["line-break glued, not WordGlue: MathSymbol"] = 987,   // < = > ~ ¬ × ÷ and the arrows and operators the line breaker calls alphabetic: signs, not letters (a term beside `<b>` or `=` is found)
+                ["line-break glued, not WordGlue: ModifierLetter"] = 14,   // U+3035 and the Small Kana Extension's tone marks: kana, which Word_Break gives to Katakana, a script that writes no space
+                ["line-break glued, not WordGlue: ModifierSymbol"] = 57,   // ^ ` ¨ ¯ ´ and the like: signs
+                ["line-break glued, not WordGlue: OtherLetter"] = 476,   // the Khitan small script (U+18B00 to 18CFF): written without spaces, like the ideographs
+                ["line-break glued, not WordGlue: OtherNumber"] = 837,   // superscripts and subscripts, fractions, circled and parenthesised numbers: Word_Break Other, not the digits of a word
+                ["line-break glued, not WordGlue: OtherPunctuation"] = 175,   // # & * @ § ¶ and the rest: the signs a term is written between (a term in `*bold*` was not found)
+                ["line-break glued, not WordGlue: OtherSymbol"] = 4767,   // © ® ¦ and the pictographs: signs, not letters
                 ["letter-like character, not content: PrivateUse"] = 137468,   // private use: the mod's own markers (a number slot, a tag) are private-use characters, glue for the cut; the letter-like reading keeps them because shaped right-to-left text lives there
             };
             var differences = new List<string>();

@@ -128,11 +128,15 @@ namespace UnityGameTranslator.Core.Checks
             }
             var keys = new List<string>(store.Keys);
 
+            // RETAINED, not allocated: what stays in memory once the garbage is gone.
+            long heldBefore = GC.GetTotalMemory(true);
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var display = new DisplayMatch(store);
             double indexMs = watch.Elapsed.TotalMilliseconds;
             long indexMb = (GC.GetAllocatedBytesForCurrentThread() - allocatedBefore) / 1048576;
+            long retainedMb = (GC.GetTotalMemory(true) - heldBefore) / 1048576;
+            GC.KeepAlive(display);
 
             string Text(int pieces, bool withUnknown)
             {
@@ -179,7 +183,7 @@ namespace UnityGameTranslator.Core.Checks
             double addMs = w2.Elapsed.TotalMilliseconds;
 
             check(allRight,
-                $"MEASURED on {lines} synthetic lines: {report}the indexes of the whole file made once in {indexMs:F0} ms and {indexMb} MB allocated; one line added {addMs:F3} ms",
+                $"MEASURED on {lines} synthetic lines: {report}the indexes of the whole file made once in {indexMs:F0} ms, {indexMb} MB allocated and {retainedMb} MB RETAINED; one line added {addMs:F3} ms",
                 "Composed answers only when every piece is known; its cost grows with the text, once per text and per change of the file, then it is read from a table");
         }
 

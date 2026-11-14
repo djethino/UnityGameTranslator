@@ -278,6 +278,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("A person's correction and a machine's retranslation keep a line's fields", LineWriterChecks.Run);
             Section("What a sentence that cites a term shows", LinkDisplayChecks.Run);
             Section("The first letter of a text, as a capital or a small letter", CaseFirstChecks.Run);
+            Section("Is this character part of a word? Four readings, compared", WordCharacterChecks.Run);
             Section("The ways a game shows a line the file writes otherwise", DisplayMatchChecks.Run);
             Section("Failed lines (kept to be settled by hand)", FailureLedgerChecks.Run);
             Section("A server error blames the line, or the server", ServerErrorBlameChecks.Run);

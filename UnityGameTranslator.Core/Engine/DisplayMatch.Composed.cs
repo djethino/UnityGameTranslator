@@ -562,7 +562,7 @@ namespace UnityGameTranslator.Core
             return built.ToString();
         }
 
-        private static bool IsContent(string s, int i)
+        internal static bool IsContent(string s, int i)
         {
             if (s[i] == Slot || s[i] == TagGlue) return false;
             var c = UnicodeInfo.CategoryOf(s, i);

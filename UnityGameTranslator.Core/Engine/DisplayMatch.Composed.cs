@@ -62,6 +62,13 @@ namespace UnityGameTranslator.Core
 
         // Cuts already made: the same tooltip is rewritten every frame. Forgotten with every change of the file.
         private readonly Dictionary<string, (string Value, int Count)> _composedMemo = new Dictionary<string, (string Value, int Count)>(StringComparer.Ordinal);
+        // ⚠ **What grows here, and what bounds it.** One entry per DISTINCT line of the texts asked, numbers included: a
+        // line of a several-line text that holds a number the game changes (« HP: 12 », a clock) is a new line at each
+        // value, and is kept under its own text. Bounded by the SCENE (TextRouter.Clear) and by the file changing — not
+        // before. Decided (lead, 2026-11-14): kept so, rather than put under its shape like a whole text's (_composedByShape),
+        // because a log of a hundred lines whose numbers differ would then be cut again line by line at every write. The
+        // order of magnitude accepted: a clock a second for an hour in one scene is a few thousand short entries, well under
+        // a megabyte. NOT measured in a game on a long scene: no ceiling in number, by decision.
         private readonly Dictionary<string, (string Value, int Count, List<string> Kept)> _lineMemo = new Dictionary<string, (string Value, int Count, List<string> Kept)>(StringComparer.Ordinal);
 
         // Where a piece holding a line break may cross from one line of a text into the next (see CrossReason).

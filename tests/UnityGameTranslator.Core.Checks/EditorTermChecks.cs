@@ -282,6 +282,40 @@ namespace UnityGameTranslator.Core.Checks
             check(FailureWords.Lines(source, empty).SequenceEqual(stored), "a proposal with no text keeps its stored words (an empty answer is every fault to a model, none to a person)", "Placeholders.EditFaults says nothing of an empty edit");
             var foreign = new FailedAttempt { Value = answer, Errors = new List<string> { "character '[' appears 1 time(s) instead of 2" } };
             check(FailureWords.Lines("Hello", foreign).SequenceEqual(foreign.Errors), "a sentence that is not exactly a placeholder fault is left as it was", "bracket count: for a model only");
+            // each KIND of fact the socle names is said in the product's words, the tags as the game writes them, and what is stored is never rewritten
+            List<string> StoredFor(string src, string ans) => AnswerFaults.Of(src, ans).Select(AnswerFaults.ModelSentence).ToList();
+            List<string> PersonFor(string src, string ans) => FailureWords.Lines(src, new FailedAttempt { Value = ans, Errors = StoredFor(src, ans) });
+            string years = "[!v*0]\u5E74[!v*1]\u6708[!v*2]\u65E5";
+            var kinds = new (string Name, string Source, string Answer, string Expected)[]
+            {
+                ("brackets", "Save", "Save [F5]", "\"[\": found 1, expected 0"),
+                ("labels", "[Att] Strike", "Att Strike", "Brackets missing around [Att]"),
+                ("letters added", "v[!v*0].[!v*1]f[!v*2]", "v[!v*0].v[!v*1]f[!v*2]", "Extra letters between [!v*0] and [!v*1]: \".v\""),
+                ("values run together", years, "[!v*2] [!v*1] [!v*0]", "Nothing between [!v*0] and [!v*1]. The source has \"\u5E74\"."),
+                ("tag out of order", "Say <color=red>Hi</color> now", "Dis [!t*1]Salut[!t*0] maintenant", "</color> comes before <color=red>"),
+                ("tag emptied", "A <b>x</b> B <i>y</i> C", "A [!t*0][!t*1] B [!t*3]y[!t*2] C", "Nothing between <b> and </b>. The source has words there."),
+                ("tag invented", "Chief", "<b>Chef</b>", "<b> is not in the source text"),
+            };
+            var unsaid = new List<string>();
+            foreach (var kind in kinds)
+            {
+                var storedHere = StoredFor(kind.Source, kind.Answer);
+                var person = PersonFor(kind.Source, kind.Answer);
+                if (storedHere.Count == 0 || person.Count != storedHere.Count || !person.Contains(kind.Expected) || person.Any(line => line.Contains("[!t*")))
+                    unsaid.Add(kind.Name + " -> " + string.Join(" | ", person));
+            }
+            check(unsaid.Count == 0, "every kind of refusal is said in the product's words, with the game's own tags and no token of ours" + (unsaid.Count == 0 ? "" : "; wrong: " + string.Join("; ", unsaid)), "AnswerFaults.Of -> AnswerFaultWords");
+
+            string wordingFile = FormatTwoIndexChecks.Find(System.IO.Path.Combine("common", "spec", "wording.json"));
+            if (wordingFile != null)
+            {
+                var entries = (Newtonsoft.Json.Linq.JObject)Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(wordingFile))["entries"];
+                string Text(string key) => (string)entries[key]["text"];
+                var five = new[] { ("answer.labels_lost", AnswerFaultWords.LabelsLost), ("answer.letters_added", AnswerFaultWords.LettersAdded), ("answer.values_joined", AnswerFaultWords.ValuesJoined),
+                                   ("answer.tag_order", AnswerFaultWords.TagOrder), ("answer.tag_emptied", AnswerFaultWords.TagEmptied) };
+                var differ = five.Where(pair => Text(pair.Item1) != pair.Item2).Select(pair => pair.Item1).ToList();
+                check(differ.Count == 0, "the five sentences about an answer of the AI are the socle's, word for word" + (differ.Count == 0 ? "" : "; differ: " + string.Join(", ", differ)), "spec/wording.json answer.*");
+            }
             string panel = System.IO.File.ReadAllText(FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Panels", "TranslationParametersPanel.cs")));
             check(panel.Contains("FailureWords.Lines(") && !panel.Contains("string.Join(\"; \", attempt.Errors)"),
                 "the Failures tab reads the reasons through FailureWords, never the stored sentences straight", "TranslationParametersPanel.ShowAttempt");

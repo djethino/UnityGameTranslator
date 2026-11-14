@@ -14,8 +14,58 @@ namespace UnityGameTranslator.Core.Checks
     /// </summary>
     internal static class FailureStoreChecks
     {
+        /// <summary>
+        /// The document of the socle's spec (<c>common/spec/translation-file/failures.json</c>, prose <c>failures.md</c>): each case is a file as it is
+        /// held (or the raw text of one), what is READ from it (the ledger, in order, or "unreadable") and what is WRITTEN back (a document, or
+        /// "absent"). No port reads this file, so the cases are replayed here on a real folder.
+        /// </summary>
+        private static void ReplayTheSpec(Action<bool, string, string> check)
+        {
+            string path = FormatTwoIndexChecks.Find(Path.Combine("common", "spec", "translation-file", "failures.json"));
+            if (path == null)
+            {
+                check(true, "the failures file's cases are not beside this repository: they were not replayed", "common/spec/translation-file/failures.json");
+                return;
+            }
+            var cases = (Newtonsoft.Json.Linq.JArray)Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))["cases"];
+            foreach (Newtonsoft.Json.Linq.JObject spec in cases)
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "ugt-failures-spec-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    var store = new FailureStore(Path.Combine(dir, "translations.json"));
+                    File.WriteAllText(store.Path, spec["text"] != null ? (string)spec["text"] : spec["document"].ToString());
+                    var ledger = new FailureLedger();
+                    Newtonsoft.Json.Linq.JToken read, written = null;
+                    try
+                    {
+                        store.Load(ledger);
+                        if (spec["translation"] is Newtonsoft.Json.Linq.JObject translation)
+                            ledger.Settle(key => translation[key] is Newtonsoft.Json.Linq.JObject entry && !string.IsNullOrEmpty((string)entry["v"]));
+                        read = FailureStore.Write(ledger.All)["lines"];
+                        store.Save(ledger);
+                        written = File.Exists(store.Path) ? Newtonsoft.Json.Linq.JToken.Parse(File.ReadAllText(store.Path)) : (Newtonsoft.Json.Linq.JToken)"absent";
+                    }
+                    catch (Newtonsoft.Json.JsonReaderException)
+                    {
+                        // the case that says "unreadable": a file that is not JSON is refused, not read as empty (an expected answer of the case)
+                        read = "unreadable";
+                    }
+                    bool ok = Newtonsoft.Json.Linq.JToken.DeepEquals(read, spec["read"]);
+                    if (ok && spec["written"] != null) ok = Newtonsoft.Json.Linq.JToken.DeepEquals(written, spec["written"]);
+                    check(ok, "the failures file: " + (string)spec["id"], (string)spec["why"] ?? "failures.json");
+                }
+                finally
+                {
+                    Directory.Delete(dir, true);
+                }
+            }
+        }
+
         public static void Run(Action<bool, string, string> check)
         {
+            ReplayTheSpec(check);
             string folder = Path.Combine(Path.GetTempPath(), "ugt-failures-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             try

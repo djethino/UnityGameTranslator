@@ -249,7 +249,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             _failureEditor = _screen.Host("FailureSplit");
             _failTermHost = _screen.Host("TermHost");
             _failTermZone = new Components.TermZone();
-            _failTermZone.CreateUI(_failTermHost, () => _failTermZone.Hide(), null);
+            _failTermZone.CreateUI(_failTermHost, () => _failTermZone.Hide(), null, _helpZone);
             _failExcludeRow = _screen.Host("FailExcludeRow");
             _failElementLabel = _screen.Label("FailElement");
             _attemptIndexLabel = _screen.Label("AttemptIndex");
@@ -1102,21 +1102,21 @@ namespace UnityGameTranslator.Core.UI.Panels
             // off", which sent people to a setting that was already on.
             if (TranslatorCore.Config == null || !TranslatorCore.Config.IsTranslationEnabled)
             {
-                _failStatus.Say("Translation is switched off — turn it on in Options first");
+                _failStatus.Say(AiAsk.Say(AiRefusal.Off, null));
                 _failStatus.Tone = Tone.Warning;
                 return;
             }
 
             if (!TranslatorCore.RemoveTranslationForRetranslate(key, storeResult: false))
             {
-                _failStatus.Say("Could not ask the AI — check the backend in Options");
+                _failStatus.Say(AiAsk.CouldNotAsk);
                 _failStatus.Tone = Tone.Error;
                 return;
             }
 
             _retranslateAsked = key;
             RefreshRetranslateButton();
-            _failStatus.Say("Asking the AI for another translation...");
+            _failStatus.Say(AiAsk.Asking);
             _failStatus.Tone = Tone.Accent;
         }
 
@@ -1164,12 +1164,12 @@ namespace UnityGameTranslator.Core.UI.Panels
             }
             else if (outcome == RetranslateOutcome.Unchanged)
             {
-                _failStatus.Say("The AI gave the same translation again — nothing changed");
+                _failStatus.Say(AiAsk.SameAgain);
                 _failStatus.Tone = Tone.Warning;
             }
             else
             {
-                _failStatus.Say("The AI could not translate this line");
+                _failStatus.Say(AiAsk.NothingCame);
                 _failStatus.Tone = Tone.Error;
             }
         }

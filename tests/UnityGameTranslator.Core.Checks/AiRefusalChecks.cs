@@ -68,8 +68,23 @@ namespace UnityGameTranslator.Core.Checks
             check(said.Count == 8 && AiAsk.Say(AiRefusal.None, null) == null && AiAsk.Say(AiRefusal.GivenUp, null) == null && AiAsk.Say(AiRefusal.Empty, null) == null
                   && AiAsk.Say(AiRefusal.LanguageConflict, "The file is in French") == "The file is in French",
                 "eight refusals have a sentence for the screen, the language one being the file's own; none, given up and empty say nothing", string.Join(", ", said));
-            check(AiAsk.Say(AiRefusal.Off, null) == "Translation is switched off — turn it on in Options first",
-                "the sentence for switched off is the one the screens already said", AiAsk.Say(AiRefusal.Off, null));
+            // every sentence said about asking the AI is the socle's, word for word (spec/wording.json `ai.*`)
+            string wordingPath = FormatTwoIndexChecks.Find(System.IO.Path.Combine("common", "spec", "wording.json"));
+            if (wordingPath != null)
+            {
+                var entries = (Newtonsoft.Json.Linq.JObject)Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(wordingPath))["entries"];
+                string Text(string key) => (string)entries[key]["text"];
+                var pairs = new[]
+                {
+                    ("ai.refusal_off", AiAsk.Say(AiRefusal.Off, null)), ("ai.refusal_offline", AiAsk.Say(AiRefusal.Offline, null)),
+                    ("ai.refusal_presentation_forms", AiAsk.Say(AiRefusal.PresentationForms, null)), ("ai.refusal_numeric_or_symbol", AiAsk.Say(AiRefusal.NumericOrSymbol, null)),
+                    ("ai.refusal_template", AiAsk.Say(AiRefusal.Template, null)), ("ai.refusal_too_long", AiAsk.Say(AiRefusal.TooLong, null)),
+                    ("ai.refusal_already_target", AiAsk.Say(AiRefusal.AlreadyTarget, null)), ("ai.ask_hover", AiAsk.AskedForAnother), ("ai.ask_hover_term", AiAsk.AskedForTerm),
+                    ("ai.asking", AiAsk.Asking), ("ai.same_answer", AiAsk.SameAgain), ("ai.nothing_usable", AiAsk.NothingCame), ("ai.door_refused", AiAsk.CouldNotAsk),
+                };
+                var wrong = pairs.Where(pair => Text(pair.Item1) != pair.Item2).Select(pair => pair.Item1).ToList();
+                check(wrong.Count == 0, $"the {pairs.Length} sentences said about asking the AI are the socle's, word for word" + (wrong.Count == 0 ? "" : "; differ: " + string.Join(", ", wrong)), "spec/wording.json ai.*");
+            }
 
             // the doors read the decision and no longer hold its conditions
             string coreFile = FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "TranslatorCore.cs"));

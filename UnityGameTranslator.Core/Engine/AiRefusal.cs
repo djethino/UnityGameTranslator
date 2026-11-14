@@ -75,20 +75,25 @@ namespace UnityGameTranslator.Core
             }
         }
 
-        /// <summary>What hovering a button that asks the AI says when it CAN be pressed (and what it says otherwise is <see cref="Say"/>).</summary>
-        public const string AskedForAnother = "Ask the AI for another translation. It is kept only when you save";
+        // The sentences the screens say about asking the AI: the socle's (spec/wording.json `ai.*`), held to it by a check.
 
-        /// <summary>Said while an answer is on its way.</summary>
+        /// <summary>What hovering a button that asks the AI says when it CAN be pressed, on a row that is saved (<c>ai.ask_hover</c>).</summary>
+        public const string AskedForAnother = "Ask the AI for another translation. Nothing is written until you save.";
+
+        /// <summary>The same, in the term zone, where the act is Apply (<c>ai.ask_hover_term</c>).</summary>
+        public const string AskedForTerm = "Ask the AI for another translation. Nothing is written until you apply.";
+
+        /// <summary>Said while an answer is on its way (<c>ai.asking</c>).</summary>
         public const string Asking = "Asking the AI for another translation...";
 
-        /// <summary>Said when the backend kept answering what the line already holds.</summary>
-        public const string SameAgain = "The AI gave the same translation again — nothing changed";
+        /// <summary>Said when the backend kept answering what the line already holds (<c>ai.same_answer</c>, the site's words).</summary>
+        public const string SameAgain = "The AI gave the same translation again. Nothing to change.";
 
-        /// <summary>Said when nothing usable came back.</summary>
-        public const string NothingCame = "The AI could not translate this line";
+        /// <summary>Said when nothing usable came back (<c>ai.nothing_usable</c>, the site's words).</summary>
+        public const string NothingCame = "The AI returned nothing. The line is untouched.";
 
-        /// <summary>Said when the door refused the request itself (the reason is in the log).</summary>
-        public const string CouldNotAsk = "Could not ask the AI — check the backend in Options";
+        /// <summary>Said when the door refused the request itself, the reason being in the log (<c>ai.door_refused</c>).</summary>
+        public const string CouldNotAsk = "Could not ask the AI. Check the translation backend in Mod Options.";
 
         /// <summary>The refusals that depend on the mod's state, before the text is looked at (the door counts what it met only after these).</summary>
         public static bool IsStateRefusal(AiRefusal why)
@@ -103,14 +108,14 @@ namespace UnityGameTranslator.Core
         {
             switch (why)
             {
-                case AiRefusal.Off: return "Translation is switched off — turn it on in Options first";
+                case AiRefusal.Off: return "Translations are off. Turn them on in Mod Options.";
                 case AiRefusal.LanguageConflict: return languageConflict ?? "This file is not in the language of its translation";
-                case AiRefusal.Offline: return "This backend needs online mode — turn it on in Options first";
-                case AiRefusal.PresentationForms: return "This text is already shaped for display, not a source text";
-                case AiRefusal.NumericOrSymbol: return "Nothing to translate: only numbers and symbols";
-                case AiRefusal.Template: return "The game expands this text itself";
-                case AiRefusal.TooLong: return "This text is too long to translate";
-                case AiRefusal.AlreadyTarget: return "This text is already in the target language";
+                case AiRefusal.Offline: return "This translation backend needs Online Mode. Turn it on in Mod Options.";
+                case AiRefusal.PresentationForms: return "This text is already shaped for display.";
+                case AiRefusal.NumericOrSymbol: return "Nothing to translate. This text has only numbers and symbols.";
+                case AiRefusal.Template: return "The game builds this text itself.";
+                case AiRefusal.TooLong: return "This text is too long to translate.";
+                case AiRefusal.AlreadyTarget: return "This text is already in the target language.";
                 default: return null;
             }
         }

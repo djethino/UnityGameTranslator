@@ -42,6 +42,7 @@ namespace UnityGameTranslator.Core.UI.Components
         private Host _hostOfZone;
         private Action _close;
         private Action<string> _applied;
+        private HelpZone _help;
         private EditorTerm _term;
         private readonly List<FormRow> _rows = new List<FormRow>();
         private bool _drawing;
@@ -55,8 +56,10 @@ namespace UnityGameTranslator.Core.UI.Components
         /// <summary>The zone, built once into the host, hidden until a term is shown.</summary>
         /// <param name="close">The zone says <c>closeTerm</c>: Cancel, or Apply once it has written.</param>
         /// <param name="applied">Told the key of the term, once its line is written (the sentences that cite it show its new words).</param>
-        public void CreateUI(Host parent, Action close, Action<string> applied)
+        /// <param name="help">The help bar of the screen that hosts the zone: a part declares none, so what hovering the AI button says is written from here.</param>
+        public void CreateUI(Host parent, Action close, Action<string> applied, HelpZone help)
         {
+            _help = help;
             _hostOfZone = parent;
             _close = close;
             _applied = applied;
@@ -307,6 +310,7 @@ namespace UnityGameTranslator.Core.UI.Components
             _translate.Enabled = why == AiRefusal.None && !pending;
             string line = pending ? AiAsk.Asking : AiAsk.Say(why, TranslatorCore.LanguageConflict) ?? _answerNote;
             _zone.Say("translateReason", line ?? string.Empty);
+            _help?.Describe(_translate, AiAsk.Say(why, TranslatorCore.LanguageConflict) ?? AiAsk.AskedForTerm);
             _translateReason.Visible = line != null;
         }
 

@@ -270,7 +270,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             _textEditList = _screen.List("TextEditScroll");
             _termHost = _screen.Host("TermHost");
             _termZone = new TermZone();
-            _termZone.CreateUI(_termHost, CloseTerm, TermApplied);
+            _termZone.CreateUI(_termHost, CloseTerm, TermApplied, _helpZone);
             _editSplit = _screen.Host("EditSplit");
             _unfoldedList = new UnfoldedList(_textEditList, _fieldAreas);
             _textFontNoticeLabel = _screen.Label("TextFontNotice");
@@ -1385,7 +1385,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             {
                 if (TranslatorCore.Config == null || !TranslatorCore.Config.IsTranslationEnabled)
                 {
-                    _statusLabel.Say("Translation is switched off — turn it on in Options first");
+                    _statusLabel.Say(AiAsk.Say(AiRefusal.Off, null));
                     _statusLabel.Tone = Tone.Warning;
                     return;
                 }
@@ -1761,14 +1761,14 @@ namespace UnityGameTranslator.Core.UI.Panels
             {
                 _pendingRetranslateRows.Remove(row);
                 _askedKeys.Remove(row.Key);
-                _statusLabel.Say("Could not ask the AI — check the backend in Options");
+                _statusLabel.Say(AiAsk.CouldNotAsk);
                 _statusLabel.Tone = Tone.Error;
                 row.TagChip.Retag(TranslatorCore.GetTranslationTag(row.Key));
                 RefreshRow(row);
                 return;
             }
 
-            _statusLabel.Say("Asking the AI for another translation...");
+            _statusLabel.Say(AiAsk.Asking);
             _statusLabel.Tone = Tone.Accent;
             // ⚠ The chip keeps the tag the line still HAS while the AI is asked. It used to read
             // `[AI...]`, which announced a provenance the line had not been given yet — and if the
@@ -1829,11 +1829,11 @@ namespace UnityGameTranslator.Core.UI.Panels
                     _statusLabel.Tone = Tone.Success;
                     break;
                 case RetranslateOutcome.Unchanged:
-                    _statusLabel.Say("The AI gave the same translation again — nothing changed");
+                    _statusLabel.Say(AiAsk.SameAgain);
                     _statusLabel.Tone = Tone.Warning;
                     break;
                 default:
-                    _statusLabel.Say("The AI returned nothing — the line is untouched");
+                    _statusLabel.Say(AiAsk.NothingCame);
                     _statusLabel.Tone = Tone.Error;
                     break;
             }

@@ -89,10 +89,10 @@ namespace UnityGameTranslator.Core
             _crossStale = true;
         }
 
-        private void ForgetCuts() { _composedMemo.Clear(); _lineMemo.Clear(); ForgetRedress(); }
+        private void ForgetCuts() { _composedMemo.Clear(); _keepingMemo.Clear(); _lineMemo.Clear(); ForgetRedress(); }
 
         /// <summary>How many cuts are kept (texts and lines), for the replay's report on a long session.</summary>
-        internal int CutsKept { get { lock (_gate) { return _composedMemo.Count + _lineMemo.Count + RedressKept; } } }
+        internal int CutsKept { get { lock (_gate) { return _composedMemo.Count + _keepingMemo.Count + _lineMemo.Count + RedressKept; } } }
 
         /// <summary>
         /// Forget every kept cut. Said when the texts of a moment are over — a scene change, as every other table of the router
@@ -113,6 +113,7 @@ namespace UnityGameTranslator.Core
             lock (_gate)
             {
                 _composedMemo.Remove(bare);
+                _keepingMemo.Remove(bare);
                 ForgetRedressOf(bare);
                 string last = bare.Substring(bare.LastIndexOf((char)10) + 1);
                 _lineMemo.Remove("0" + last);

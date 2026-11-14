@@ -73,7 +73,11 @@ namespace UnityGameTranslator.Core.Checks
                 int sweepAt = Array.IndexOf(args, "--sweep");
                 int sweepEvery = sweepAt > 0 && sweepAt + 1 < args.Length ? int.Parse(args[sweepAt + 1]) : 0;
                 int maxDiffs = args.Length >= 3 && !args[2].StartsWith("--") ? int.Parse(args[2]) : 20;
-                return TraceReplay.Run(args[1], maxDiffs, debugFrame, sweepEvery);
+                // `--keep <out.json>`: as with the backend off — a line the router sends is composed, its unknown words kept as shown
+                // when the criterion says it reads better; the lines are written there and judged by each candidate criterion
+                int keepAt = Array.IndexOf(args, "--keep");
+                string keepOut = keepAt > 0 && keepAt + 1 < args.Length ? args[keepAt + 1] : null;
+                return TraceReplay.Run(args[1], maxDiffs, debugFrame, sweepEvery, keepOut);
             }
 
             HowATextIsNormalized();

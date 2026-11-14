@@ -229,6 +229,19 @@ namespace UnityGameTranslator.Core
                 }
             }
 
+            // A line already composed by Unanswered, i.e. one that went past every guard below once — answered as a file entry
+            // would be. A stabilised reveal writes its text again to be given this (ProcessFinalizedText): the guards would
+            // hold it again, since the reveal still holds that very text.
+            if (!isOwnUI && KeptAnswer(text) is string keptShown)
+            {
+                if (component != null)
+                {
+                    _host.StoreOriginal(component, text);
+                    TrackTranslation(compId, text, keptShown);
+                }
+                return keptShown;
+            }
+
             // 🔴 The miss path — reverse index, own UI, stale snapshot, visibility, reveal, concat,
             // variables, queue — is TextGate.ResolveMiss, where its order is held by cases. What
             // follows is what each verdict DOES here.
@@ -276,13 +289,56 @@ namespace UnityGameTranslator.Core
 
                 case MissKind.Queue:
                     NoteReverseMiss(text, miss.TrimmedNormalized);
-                    _host.Queue(text, component, isOwnUI);
-                    return text;
+                    string composed = Unanswered(text, component, isOwnUI);
+                    if (composed == null) return text;
+                    if (component != null)
+                    {
+                        _host.StoreOriginal(component, text);
+                        TrackTranslation(compId, text, composed);
+                    }
+                    return composed;
 
                 default:
                     // Closed, OwnUiUnknown, HeldHidden, HeldRevealing, NotQueued: the text as shown.
                     return text;
             }
+        }
+
+        /// <summary>
+        /// A text the router has decided to send — the game's, settled, not ours, not a delta: queued, and, when nothing
+        /// translates (<see cref="ITextRouterHost.KeepsUnknownWords"/>), composed from the pieces the file knows with the
+        /// other words as shown, when that reads better than the line whole (<see cref="DisplayMatch.Keeping"/>). The composed
+        /// line, or null — and a line refused stays whole in the game's language, queued all the same. Every door that sends a
+        /// text comes through here (the lookup's Queue verdict, a stabilised reveal, a spread line, the single-text door), so
+        /// the composition sees only what passed the guards: asked from the ladder before them, it took our own output read back
+        /// and the fragments of every reveal for unknown words.
+        /// </summary>
+        public string Unanswered(string text, object component, bool isOwnUI)
+        {
+            _host.Queue(text, component, isOwnUI);
+            if (isOwnUI || !_host.KeepsUnknownWords) return null;
+            var store = _host.GameStore;
+            string composed = TextGate.ComposeKeeping(text, store, _host.NormalizeNumbers, _host.Variables,
+                _host.GameDisplay, out var kept);
+            if (composed == null) return null;
+            if (_keptFor != store.Count) { _keptAnswers.Clear(); _keptFor = store.Count; }
+            _keptAnswers[text] = composed;
+            if (kept.Count > 0 && _host.DebugMode && DiagnosticOnce.First("Router.kept", text))
+                _host.LogDebug($"[KEPT] {kept.Count} word(s) kept as shown: '{Head40(text)}' → '{Head40(composed)}'");
+            return composed;
+        }
+
+        // The lines Unanswered composed, by the text as shown; forgotten when the file changes (a new entry may answer a word
+        // that was kept) and with the scene (Clear).
+        private readonly System.Collections.Generic.Dictionary<string, string> _keptAnswers = new System.Collections.Generic.Dictionary<string, string>(System.StringComparer.Ordinal);
+        private int _keptFor = -1;
+
+        private string KeptAnswer(string text)
+        {
+            if (_keptAnswers.Count == 0) return null;
+            int size = _host.GameStore.Count;
+            if (size != _keptFor) { _keptAnswers.Clear(); _keptFor = size; return null; }
+            return _keptAnswers.TryGetValue(text, out var shown) ? shown : null;
         }
 
         /// <summary>

@@ -25,10 +25,10 @@ namespace UnityGameTranslator.Core.Checks
     /// </summary>
     internal static class TraceReplay
     {
-        public static int Run(string tracePath, int maxDiffs, int debugFrame, int sweepEvery)
+        public static int Run(string tracePath, int maxDiffs, int debugFrame, int sweepEvery, string keepOut = null)
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
-            var host = new ReplayHost { RightToLeft = false, WritesThrough = false, DebugFrame = debugFrame };
+            var host = new ReplayHost { RightToLeft = false, WritesThrough = false, DebugFrame = debugFrame, KeepsUnknownWords = keepOut != null };
             var router = new TextRouter(host);
             host.Router = router;
 
@@ -203,8 +203,41 @@ namespace UnityGameTranslator.Core.Checks
                 long freed = held - GC.GetTotalMemory(true);
                 Console.WriteLine($"kept cuts: {kept} at the end, {freed / 1024} KB retained; growth by writes: {string.Join(", ", cutsAt)}");
             }
+            if (keepOut != null) KeepReport(host, keepOut);
             Console.WriteLine($"{writes} writes replayed, {shown} presented forms, {diffs} answered differently, {heldDiffs} held a text the replay did not expect");
             return diffs == 0 ? 0 : 1;
+        }
+
+        /// <summary>
+        /// `--keep <out.json>`: as with the backend off. Every text the router sent is composed with its unknown words kept, and each
+        /// line that keeps a word is judged by each candidate criterion (KeptWords): kept (shown composed) or refused (left whole
+        /// in the game's language, still queued). The lines are written to the file; the counts and the lines the two candidates
+        /// judge differently are printed. A PROPOSITION to the user, not a decision.
+        /// </summary>
+        private static void KeepReport(ReplayHost host, string keepOut)
+        {
+            var display = host.GameDisplay;
+            var lines = new JArray();
+            int a = 0, b = 0, all = 0, both = 0, onlyA = 0, onlyB = 0, neither = 0;
+            var differing = new List<string>();
+            foreach (string text in host.Sent.OrderBy(t => t, StringComparer.Ordinal))
+            {
+                display.KeptCriterion = KeptWords.Candidate.Everything;
+                string shown = TextGate.ComposeKeeping(text, host.GameStore, host.NormalizeNumbers, null, display, out var kept);
+                if (shown == null || kept.Count == 0) continue;
+                display.KeptCriterion = KeptWords.Candidate.UnknownNotAboveKnown;
+                bool keepA = TextGate.ComposeKeeping(text, host.GameStore, host.NormalizeNumbers, null, display, out _) != null;
+                display.KeptCriterion = KeptWords.Candidate.NoBlankInAKeptItem;
+                bool keepB = TextGate.ComposeKeeping(text, host.GameStore, host.NormalizeNumbers, null, display, out _) != null;
+                all++; if (keepA) a++; if (keepB) b++;
+                if (keepA && keepB) both++; else if (keepA) onlyA++; else if (keepB) onlyB++; else neither++;
+                lines.Add(new JObject { ["text"] = text, ["shown"] = shown, ["kept"] = new JArray(kept), ["unknownNotAboveKnown"] = keepA, ["noBlankInAKeptItem"] = keepB });
+                if (keepA != keepB) differing.Add($"  {(keepA ? "(a) keeps, (b) refuses" : "(b) keeps, (a) refuses")}: [{Clip(text)}] -> [{Clip(shown)}] kept: {string.Join(" | ", kept.Select(Clip))}");
+            }
+            display.KeptCriterion = KeptWords.Active;
+            File.WriteAllText(keepOut, lines.ToString());
+            Console.WriteLine($"--keep: {all} line(s) keep a word; (a) unknown content <= known content keeps {a}, refuses {all - a}; (b) no blank in a kept item keeps {b}, refuses {all - b}; both keep {both}, only (a) {onlyA}, only (b) {onlyB}, neither {neither} -> {keepOut}");
+            foreach (string d in differing) Console.WriteLine(d);
         }
 
         private static string Clip(string s)

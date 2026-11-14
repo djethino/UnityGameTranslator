@@ -448,7 +448,9 @@ namespace UnityGameTranslator.Core
                 // 2026-09-03: a menu stuck in English with every translation cached). Said.
                 if (target == null)
                     _host.LogWarning($"[TW-FINALIZE] comp={compId} has no tracked target — queued without a component, the answer will not reach the screen: '{Head40(text)}'");
-                _host.Queue(text, target, false);
+                // composed when nothing translates, then written again, as a text in the file is above: the lookup answers it
+                // from what Unanswered kept
+                if (Unanswered(text, target, false) != null && target != null) _host.Write(target, text);
             }
         }
 

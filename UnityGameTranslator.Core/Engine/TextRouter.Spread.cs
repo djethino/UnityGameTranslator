@@ -145,8 +145,13 @@ namespace UnityGameTranslator.Core
                 return true;
             }
 
-            // Sent whole, once: this component is one more that waits for it.
-            _host.Queue(spread.Held, comp, false);
+            // Sent whole, once: this component is one more that waits for it. (Composed when nothing translates.)
+            string composed = Unanswered(spread.Held, comp, false);
+            if (composed != null)
+            {
+                string line = SpreadLine(spread, index, composed, comp, compId);
+                if (line != null) textValue = line;
+            }
             return true;
         }
 

@@ -114,6 +114,8 @@ namespace UnityGameTranslator.Core.Checks
             if (c["debugFrame"] != null) host.DebugFrame = (int)c["debugFrame"];
             // `normalizeNumbers: false`: numbers stay in the text, and the pattern rung answers them.
             if (c["normalizeNumbers"] != null) host.NormalizeNumbers = (bool)c["normalizeNumbers"];
+            // `keepsUnknownWords: true`: nothing translates (the backend off) — a line sent is composed (TextRouter.Unanswered)
+            if (c["keepsUnknownWords"] != null) host.KeepsUnknownWords = (bool)c["keepsUnknownWords"];
             var router = new TextRouter(host);
             host.Router = router;
 

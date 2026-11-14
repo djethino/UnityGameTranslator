@@ -27,6 +27,7 @@ namespace UnityGameTranslator.Core.Checks
             ATemplateAnswersWhereverItIsHeld(check);
             TheIndexIsNotMadeAgainForEachLine(check);
             WhatKeepingUnknownWordsCosts(check);
+            WhenAKeptLineReadsBetterWhole(check);
             TEMPDump();
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
@@ -644,6 +645,34 @@ namespace UnityGameTranslator.Core.Checks
                 o.Append(sb.ToString().Replace((char)10, (char)126)).Append(" => ").Append(a?.Replace((char)10, (char)126)).Append(" | ").Append(args[2]).Append(" | ").Append(string.Join("#", (List<string>)args[3]).Replace((char)10, (char)126)).Append((char)10);
             }
             File.WriteAllText(path, o.ToString());
+        }
+
+        // Keeping a word no entry knows is not always better than leaving the line whole: a name among known words is, a phrase
+        // two thirds unknown with a translated word in the middle is not. The criterion is ONE pure function with two candidates
+        // (KeptWords) — a proposition, the user decides; these are its rows, with invented words.
+        private static void WhenAKeptLineReadsBetterWhole(Action<bool, string, string> check)
+        {
+            KeptWords.Item Word(int content, bool blank = false) { return new KeptWords.Item { Content = content, HasBlank = blank }; }
+            var none = new List<KeptWords.Item>();
+            var name = new List<KeptWords.Item> { Word(3) };
+            var phrase = new List<KeptWords.Item> { Word(19, true) };
+            check(KeptWords.Accepts(KeptWords.Candidate.UnknownNotAboveKnown, 11, name), "(a) a short name among known words is kept", "3 unknown against 11 known");
+            check(!KeptWords.Accepts(KeptWords.Candidate.UnknownNotAboveKnown, 4, phrase), "(a) a line mostly unknown is left whole", "19 unknown against 4 known");
+            check(KeptWords.Accepts(KeptWords.Candidate.UnknownNotAboveKnown, 19, phrase), "(a) as much unknown as known is kept", "the line is `no more unknown than known`");
+            check(KeptWords.Accepts(KeptWords.Candidate.UnknownNotAboveKnown, 0, none) && KeptWords.Accepts(KeptWords.Candidate.NoBlankInAKeptItem, 0, none), "a line that keeps nothing is always shown", "nothing was kept");
+            check(KeptWords.Accepts(KeptWords.Candidate.NoBlankInAKeptItem, 1, name), "(b) a word with no blank in it is kept, however little is known around it", "the other candidate");
+            check(!KeptWords.Accepts(KeptWords.Candidate.NoBlankInAKeptItem, 99, phrase), "(b) an item holding a blank is a phrase fragment: the line is left whole", "however much is known");
+
+            var store = new Dictionary<string, TranslationEntry> { ["good morning"] = Line("bonjour"), ["good"] = Line("bon") };
+            var display = new DisplayMatch(store);
+            check(display.Keeping("Zed, good morning", out var kept) == "Zed, bonjour" && kept.Count == 1 && kept[0] == "Zed",
+                "the index keeps a short name among known words", "Keeping asks the criterion in force");
+            check(display.Keeping("Zorvakian Krendlemar, good", out kept) == null && kept.Count == 0,
+                "and leaves a line mostly unknown whole: no answer, no kept word", "the router then sends it all the same (corpus case keep/a-line-mostly-unknown-stays-whole-and-is-queued)");
+            display.KeptCriterion = KeptWords.Candidate.Everything;
+            check(display.Keeping("Zorvakian Krendlemar, good", out kept) is string shown && shown.EndsWith("bon", StringComparison.Ordinal) && kept.Count == 1,
+                "the criterion is read at the moment of asking: changed, the answer kept for the text is forgotten", "one line switches it, and the memory follows");
+            check(KeptWords.Active != KeptWords.Candidate.Everything, "and the one in force is never `everything`", "that candidate exists to measure with");
         }
 
         private static void WhatKeepingUnknownWordsCosts(Action<bool, string, string> check)

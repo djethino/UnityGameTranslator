@@ -29,6 +29,8 @@ namespace UnityGameTranslator.Core
         bool TranslationsActive { get; }
         /// <summary>Translation on, or capture-only on — the two reasons a miss is worth anything.</summary>
         bool GateOpen { get; }
+        /// <summary>Nothing translates the game's text (no backend): a line the router sends is composed from what the file knows, the other words as shown (<see cref="TextRouter.Unanswered"/>).</summary>
+        bool KeepsUnknownWords { get; }
         bool NormalizeNumbers { get; }
 
         // --- what is known ---
@@ -334,6 +336,7 @@ namespace UnityGameTranslator.Core
             _assembledSources.Clear();
             _layoutResults.Clear();
             _spreadLines.Clear();
+            _keptAnswers.Clear();   // composed lines of this scene's texts
             _heldForTokens.Clear();   // the components of the scene are gone; `_resolvedWords` is a fact about the GAME and stays
             // The cuts the display rung kept of the texts of this scene: keyed by text like the tables above.
             _host.GameDisplay?.SceneChanged();

@@ -336,6 +336,42 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>
+        /// A game text nobody will translate (the backend is off), shown with its known pieces translated and the words no
+        /// entry knows kept as shown (<see cref="DisplayMatch.Keeping"/>); null when no known piece covers any of it, or when the
+        /// line reads better whole. Asked ONLY once the miss path has said <see cref="MissKind.Queue"/> — see
+        /// TextRouter.Unanswered for why never from the ladder.
+        /// </summary>
+        /// <param name="kept">The words kept as shown, as the text holds them (variables lifted, numbers in slots).</param>
+        public static string ComposeKeeping(
+            string text,
+            IDictionary<string, TranslationEntry> store,
+            bool normalizeNumbers,
+            IVariableSubstitution variables,
+            DisplayMatch display,
+            out List<string> kept)
+        {
+            kept = new List<string>();
+            if (string.IsNullOrEmpty(text) || display == null) return null;
+            if (store == null) throw new ArgumentNullException(nameof(store));
+            string normalizedText = KeyShape(text, false, variables, normalizeNumbers,
+                out List<KeyValuePair<int, string>> extractedVars, out IReadOnlyList<string> extractedNumbers);
+            // the game's invisible characters beside its tags: out, and back on the answer (Lookup)
+            string bare = DisplayMatch.WithoutControls(normalizedText, out var held);
+            string partly = DisplayMatch.WithControls(display.Keeping(bare, out kept), held);
+            // the same with the numbers as shown, a piece taking them as written: the one that keeps fewer words as shown wins
+            if (extractedNumbers != null && extractedNumbers.Count > 0 && (partly == null || kept.Count > 0))
+            {
+                string shown = DisplayMatch.WithControls(display.Keeping(RestoreNumbersFromPlaceholders(bare, extractedNumbers), out var keptShown), held);
+                if (shown != null && (partly == null || keptShown.Count < kept.Count))
+                {
+                    kept = keptShown;
+                    return variables != null ? variables.Restore(shown, extractedVars) : shown;
+                }
+            }
+            return partly == null ? null : Restore(partly, extractedNumbers, extractedVars, variables);
+        }
+
+        /// <summary>
         /// What becomes of a text the ladder did not find. See the class remarks for the rungs and
         /// their order; what each verdict DOES (counters, tracking, the queue itself) is the caller's.
         /// </summary>

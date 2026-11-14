@@ -6848,7 +6848,7 @@ namespace UnityGameTranslator.Core
             // The same miss path as the tracking door, with no component: nothing to hide,
             // nothing to reveal — see TextGate.ResolveMiss for the order.
             var miss = TextGate.ResolveMiss(text, isOwnUI: false, normalizedText: look.NormalizedText,
-                gateOpen: Config.IsTranslationEnabled || Config.capture_keys_only,
+                gateOpen: MissGateOpen,
                 skipTypewriting: false, skipQueueing: false,
                 readback: _readback, stale: _stale, current: TranslationCache, normalizeNumbers: Config.normalize_numbers,
                 host: Router.Gate, component: null);
@@ -6867,8 +6867,8 @@ namespace UnityGameTranslator.Core
                     // RefreshOnMiss is throttled to once per frame, so the recursion cannot loop.
                     return TranslateSingleText(text);
                 case MissKind.Queue:
-                    QueueForTranslation(text);
-                    return text;
+                    // queued, and composed when nothing translates (TextRouter.Unanswered)
+                    return Router.Unanswered(text, null, false) ?? text;
                 default:
                     return text;
             }
@@ -6977,6 +6977,18 @@ namespace UnityGameTranslator.Core
         /// What the router asks of Unity and of this mod, answered from the same places the code
         /// it came out of read them — see <see cref="ITextRouterHost"/>.
         /// </summary>
+        /// <summary>
+        /// Nothing translates the game's text (no backend): a line the miss path would send is composed from what the file
+        /// knows instead, the other words as shown (TextRouter.Unanswered).
+        /// </summary>
+        private static bool KeepsUnknownWordsNow => Config != null && !Config.IsTranslationEnabled;
+
+        /// <summary>
+        /// Whether a miss is worth anything: translation on, capture on — and nothing translating at all, since the miss
+        /// path's guards (ours read back, a reveal, a concat delta) are what make a line one to compose.
+        /// </summary>
+        private static bool MissGateOpen => Config.IsTranslationEnabled || Config.capture_keys_only || KeepsUnknownWordsNow;
+
         private sealed class RouterHost : ITextRouterHost
         {
             public int Frame => Time.frameCount;
@@ -6986,7 +6998,8 @@ namespace UnityGameTranslator.Core
             public bool TypewritingDetection => TranslatorCore.TypewritingDetection;
             public bool ConcatDetection => TranslatorCore.ConcatDetection;
             public bool TranslationsActive => TranslatorCore.TranslationsActive;
-            public bool GateOpen => Config.IsTranslationEnabled || Config.capture_keys_only;
+            public bool GateOpen => MissGateOpen;
+            public bool KeepsUnknownWords => KeepsUnknownWordsNow;
             public bool NormalizeNumbers => Config.normalize_numbers;
 
             public IDictionary<string, TranslationEntry> GameStore => TranslationCache;

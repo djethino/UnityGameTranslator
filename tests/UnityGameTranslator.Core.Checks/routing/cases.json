@@ -1527,6 +1527,65 @@
         { "f": 5, "t": 1.003, "c": 1, "write": "<color=#AB52FF>Craft Mason</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir.", "shows": "<color=#AB52FF>Bâtir un maçon</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir." },
         { "f": 9, "t": 1.1, "c": 1, "write": "<color=#AB52FF>Craft Mason</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir.", "shows": "<color=#AB52FF>Bâtir un maçon</color> compétence ne demande que <color=#F4FF58>20</color> Gemmes pour agir." }
       ]
+    },
+    {
+      "id": "keep/a-line-sent-while-nothing-translates-is-composed",
+      "why": "F1: the backend off, a line the router sends is shown with its known pieces translated and the word nobody knows as it is — once it stands still, as any line sent. The unknown part (`Zed`, 3 letters) is no more than the known part (`good morning`, 11)",
+      "keepsUnknownWords": true,
+      "file": { "good morning": "bonjour" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Zed, good morning", "shows": "Zed, good morning" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Zed, bonjour" }
+      ],
+      "queued": [ "Zed, good morning" ]
+    },
+    {
+      "id": "keep/a-reveal-is-composed-once-it-stands-still-never-its-fragments",
+      "why": "🔴 composed from the ladder, before the reveal's guard, every frame of a reveal was a line with unknown words (`Zed, g` kept `g`, each fragment searched). Only the line the stabiliser hands over is composed",
+      "keepsUnknownWords": true,
+      "file": { "good morning": "bonjour" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Z" },
+        { "f": 2, "t": 0.04, "write": "Ze" },
+        { "f": 3, "t": 0.08, "write": "Zed" },
+        { "f": 4, "t": 0.12, "write": "Zed," },
+        { "f": 5, "t": 0.16, "write": "Zed, good" },
+        { "f": 6, "t": 0.2, "write": "Zed, good morning", "shows": "Zed, good morning" },
+        { "f": 40, "t": 0.8, "tick": true, "shows": "Zed, bonjour" }
+      ],
+      "queued": [ "Zed, good morning" ]
+    },
+    {
+      "id": "keep/a-line-built-from-our-words-is-shown-composed",
+      "why": "🔴 the game builds a new text from a piece of ours it read back (`bonjour`) and a piece of its own: `bonjour` is no entry's key, so it is kept as shown — right on screen — and the piece of the game is translated",
+      "keepsUnknownWords": true,
+      "file": { "good morning": "bonjour", "goodbye": "au revoir" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "bonjour, goodbye" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "bonjour, au revoir" }
+      ],
+      "queued": [ "bonjour, goodbye" ]
+    },
+    {
+      "id": "keep/a-line-mostly-unknown-stays-whole-and-is-queued",
+      "why": "F1: the criterion — a line whose unknown part (`Zorvakian Krendlemar`, 19 letters) is above its known part (`good`, 4) reads better whole in the game's language than a sentence of kept words around one translated word. It is refused, shown whole, and sent all the same",
+      "keepsUnknownWords": true,
+      "file": { "good": "bon" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Zorvakian Krendlemar, good", "shows": "Zorvakian Krendlemar, good" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Zorvakian Krendlemar, good" }
+      ],
+      "queued": [ "Zorvakian Krendlemar, good" ]
+    },
+    {
+      "id": "keep/with-a-backend-nothing-is-composed",
+      "why": "with a backend, the unknown part goes to it as before; kept as shown it would never be asked",
+      "file": { "good morning": "bonjour" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Zed, good morning", "shows": "Zed, good morning" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Zed, good morning" }
+      ],
+      "queued": [ "Zed, good morning" ]
     }
   ]
 }

@@ -48,6 +48,8 @@ namespace UnityGameTranslator.Core.Checks
         public bool ConcatDetection => true;
         public bool TranslationsActive => true;
         public bool GateOpen => true;
+        /// <summary>As with the backend off (`replay … --keep`, a corpus case): a line sent is composed, its unknown words kept.</summary>
+        public bool KeepsUnknownWords { get; set; }
         /// <summary>The <c>normalize_numbers</c> setting (on by default, as in the mod); a case may turn it off.</summary>
         public bool NormalizeNumbers { get; set; } = true;
 
@@ -118,8 +120,12 @@ namespace UnityGameTranslator.Core.Checks
         public string GetOriginal(object component) => component is ReplayBox b && _originals.TryGetValue(b, out var o) ? o : null;
         public void Showing(string text, object component) { }
 
+        /// <summary>Every distinct text the router sent (TextRouter.Unanswered), before the queue's admission: what `--keep` measures.</summary>
+        public readonly HashSet<string> Sent = new HashSet<string>(System.StringComparer.Ordinal);
+
         public void Queue(string text, object component, bool ownUi)
         {
+            if (!ownUi) Sent.Add(text);
             // The queue's door: what the text is refused for, by the rule QueueForTranslation
             // applies. The mod's state refusals (switched off, offline) have no replay.
             if (TextAdmission.ForQueue(text, ownUi, this) != Admission.Admitted) return;

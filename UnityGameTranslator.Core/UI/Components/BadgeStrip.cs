@@ -106,8 +106,6 @@ namespace UnityGameTranslator.Core.UI.Components
             }
 
             GameObject row = null;
-            float used = 0f;
-            int rowIndex = 0;
 
             // The chips are built first and measured, then dealt: a chip has to exist to say how
             // wide its word is. Built under the strip and moved to their row afterwards.
@@ -119,27 +117,24 @@ namespace UnityGameTranslator.Core.UI.Components
                 widths.Add(width);
             }
 
+            // A chip wider than the strip goes on a line of its own rather than being shrunk: it is still readable, where a
+            // squeezed one is not. The rule is RowPacking's (pure, held by its checks); the rows are built here.
+            int[] rowOf = RowPacking.Rows(widths, availableWidth, Gap);
+            int lastRow = -1;
             for (int i = 0; i < chips.Count; i++)
             {
-                float width = widths[i];
-
-                // A chip wider than the strip goes on a line of its own rather than being shrunk:
-                // it is still readable, where a squeezed one is not.
-                if (row == null || (used > 0f && used + Gap + width > availableWidth))
+                if (rowOf[i] != lastRow)
                 {
-                    row = UIFactory.CreateHorizontalGroup(strip, name + "Row" + rowIndex,
+                    row = UIFactory.CreateHorizontalGroup(strip, name + "Row" + rowOf[i],
                                                           false, false, true, true, Gap,
                                                           default, default, TextAnchor.MiddleLeft);
                     UIFactory.SetLayoutElement(row, minHeight: UIStyles.RowHeightSmall,
                                                flexibleWidth: 9999, flexibleHeight: 0);
                     UIStyles.ClearRowBackground(row);
-
-                    rowIndex++;
-                    used = 0f;
+                    lastRow = rowOf[i];
                 }
 
                 chips[i].transform.SetParent(row.transform, false);
-                used += (used > 0f ? Gap : 0f) + width;
             }
 
             return strip;

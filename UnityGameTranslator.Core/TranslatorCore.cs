@@ -4382,7 +4382,7 @@ namespace UnityGameTranslator.Core
         /// where it says the other refusals (the Inspector's <c>Status</c>, the Failures tab's <c>FailStatus</c>), and does not say
         /// « Saved ». The door used to return nothing, and both panels said « Saved » over a refusal.
         /// </returns>
-        public static string SetTranslationFromEditor(string key, string newValue, string tag = "H", EditAnswer? answer = null)
+        public static string SetTranslationFromEditor(string key, string newValue, string tag = "H")
         {
             if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(newValue)) return null;
             if (string.IsNullOrEmpty(tag)) tag = "H";
@@ -4431,7 +4431,7 @@ namespace UnityGameTranslator.Core
             lock (lockObj)
             {
                 TranslationCache.TryGetValue(key, out var existing);
-                var writing = LineWriter.Correct(key, existing, newValue, tag, WriterWorld(), answer);
+                var writing = LineWriter.Correct(key, existing, newValue, WriterWorld());
                 if (writing.Refused != null)
                 {
                     if (DiagnosticOnce.First("Editor.refused", key + "\u0001" + writing.Refused))

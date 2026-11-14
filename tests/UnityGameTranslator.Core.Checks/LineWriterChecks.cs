@@ -45,6 +45,7 @@ namespace UnityGameTranslator.Core.Checks
         {
             WhenAPersonCorrects(check);
             WhenAWordNoTermKnowsIsTyped(check);
+            WhenTwoWordsAskTwoQuestions(check);
             WhenAFileIsOfTheFormat1(check);
             WhenTheMachineRetranslates(check);
             WhatTheMachineMayNotChange(check);
@@ -65,19 +66,19 @@ namespace UnityGameTranslator.Core.Checks
             var quit = lines["Quit"];
             long counter = 100;
 
-            var edited = LineWriter.Correct("Play", play, "Lancer", "H", world);
+            var edited = LineWriter.Correct("Play", play, "Lancer", world);
             var grown = LineWriter.Apply(lines, "Play", edited, "H", () => ++counter);
             check(ReferenceEquals(lines["Play"], play) && play.Value == "Lancer" && play.Tag == "H" && play.Index == 7 && play.Fields == null
                   && grown.Count == 0 && counter == 100,
                 "a correction of a line of a file of the format 1 edits the very same entry: words and tag set, capture order kept, no field, nothing counted",
                 "the content hash, the read-back and the router hold lines by reference");
 
-            var noIndex = LineWriter.Correct("Quit", quit, "Sortir", "H", world);
+            var noIndex = LineWriter.Correct("Quit", quit, "Sortir", world);
             LineWriter.Apply(lines, "Quit", noIndex, "H", () => ++counter);
             check(ReferenceEquals(lines["Quit"], quit) && quit.Value == "Sortir" && quit.Index == 101 && counter == 101,
                 "a line with no capture order is given the next one, and only it", "the same defensive step as before");
 
-            var fresh = LineWriter.Correct("New", null, "Nouveau", "H", world);
+            var fresh = LineWriter.Correct("New", null, "Nouveau", world);
             LineWriter.Apply(lines, "New", fresh, "H", () => ++counter);
             check(lines["New"].Value == "Nouveau" && lines["New"].Tag == "H" && lines["New"].Index == 102 && lines["New"].Fields == null && lines.Count == 3,
                 "a text the file did not hold becomes a line of its own, with the next capture order", "an editor may save a text nobody captured");
@@ -99,31 +100,31 @@ namespace UnityGameTranslator.Core.Checks
             var sentence = world.Lines["Not enough Star Coin!"];
             string shown = "Pas assez de pièces d'étoile !";
 
-            var same = LineWriter.Correct("Not enough Star Coin!", sentence, shown, "H", world);
+            var same = LineWriter.Correct("Not enough Star Coin!", sentence, shown, world);
             check(!same.Changed && same.Refused == null, "a sentence saved as it was shown writes nothing", "typing nothing is not a change of the file");
 
-            var outside = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de pièces d'étoile, désolé !", "H", world);
+            var outside = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de pièces d'étoile, désolé !", world);
             check(outside.Changed && outside.Refused == null && outside.Value == "Pas assez de [!g*0], désolé !"
                   && outside.Fields.Links.Count == 1 && outside.Fields.Links[0].To == "Star Coin" && outside.Fields.Links[0].By == "H"
                   && outside.Fields.Links[0].Was == "pièces d'étoile",
                 "a correction outside the linked words keeps the link, now set by a person, and the marker where the words are",
                 "the fields used to be left on a line whose words had moved under them (or dropped by a rebuilt line)");
 
-            var known = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de pièce d'étoile !", "H", world);
+            var known = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de pièce d'étoile !", world);
             check(known.Refused == null && known.Value == "Pas assez de [!g*0] !" && known.Fields.Links[0].To == "Star Coin"
                   && known.Fields.Links[0].Form != "f1" && known.Fields.Links[0].Case == LinkReading.LowerFirst,
                 "the words retyped as another writing the term already has: the link follows it", "no question, no new form");
 
-            var erased = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de  !", "H", world);
+            var erased = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de  !", world);
             check(erased.Refused == null && erased.Value == "Pas assez de  !" && erased.Fields == null,
                 "the linked words erased: the link goes with them, and the line holds no field", "a marker with nothing behind it is what the writer's rule refuses");
 
-            var typed = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas [!g*1] assez de pièces d'étoile !", "H", world);
+            var typed = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas [!g*1] assez de pièces d'étoile !", world);
             check(typed.Refused == "text-has-link-marker", "a marker typed into the clear text is refused", "a person never writes one");
 
             // The person edits the term itself: its words change, nothing else on the line.
             var term = world.Lines["Star Coin"];
-            var termEdit = LineWriter.Correct("Star Coin", term, "Pièce stellaire", "H", world);
+            var termEdit = LineWriter.Correct("Star Coin", term, "Pièce stellaire", world);
             check(termEdit.Refused == null && termEdit.Value == "Pièce stellaire" && termEdit.Fields.Term
                   && termEdit.Fields.Forms.Count == 1 && termEdit.Fields.Forms[0].Value == "pièces d'étoile",
                 "a term's words corrected keep its mark and its written forms", "the line used to be rebuilt as {v, t, i}");
@@ -135,22 +136,54 @@ namespace UnityGameTranslator.Core.Checks
             var sentence = world.Lines["Not enough Star Coin!"];
             string typedWords = "Pas assez de jetons !";
 
-            var asked = LineWriter.Correct("Not enough Star Coin!", sentence, typedWords, "H", world);
+            var asked = LineWriter.Correct("Not enough Star Coin!", sentence, typedWords, world);
             check(asked.Refused == LineWriter.NeedsAnswer && asked.Question.HasValue && asked.Question.Value.Entry == "Star Coin"
                   && asked.Question.Value.Text == "jetons" && sentence.Value == "Pas assez de [!g*0] !",
                 "words that are no known writing of the term are a QUESTION, and nothing is written until it is answered",
                 "no panel asks it yet: the writer refuses rather than guess, and the line is untouched");
 
-            var forAll = LineWriter.Correct("Not enough Star Coin!", sentence, typedWords, "H", world, EditAnswer.AllTexts);
+            var forAll = LineWriter.Finish(LineWriter.Answer(asked.Edit.Value, EditAnswer.AllTexts, world), world);
             check(forAll.Refused == null && forAll.Value == "Pas assez de [!g*0] !" && forAll.Terms.Count == 1 && forAll.Terms[0].Key == "Star Coin"
                   && forAll.Terms[0].Value.Forms.Any(f => f.Value == "jetons") && forAll.Terms[0].Value.Term
                   && forAll.Fields.Links[0].Form == forAll.Terms[0].Value.Forms.First(f => f.Value == "jetons").Key,
                 "« All texts »: the words become a written form of the term, and the link points at it",
                 "the term's line grows — what reads it must be told (the caller does)");
 
-            var onlyHere = LineWriter.Correct("Not enough Star Coin!", sentence, typedWords, "H", world, EditAnswer.OnlyThisText);
+            var onlyHere = LineWriter.Finish(LineWriter.Answer(asked.Edit.Value, EditAnswer.OnlyThisText, world), world);
             check(onlyHere.Refused == null && onlyHere.Terms.Count == 0 && onlyHere.Fields.Links[0].Own == "jetons" && onlyHere.Fields.Links[0].To == "Star Coin",
                 "« Only this text »: the link keeps its term and gets a writing of its own, the term is not touched", "it never follows the term");
+        }
+
+        // The panel keeps the edit between its calls: the first answer is not lost when the second question comes. (The writer used to take
+        // the answer as a parameter of one more call, so a second question asked the first again, for ever.)
+        private static void WhenTwoWordsAskTwoQuestions(Action<bool, string, string> check)
+        {
+            var world = World();
+            world.Lines["Key"] = Line("Clé", "V", Term("f1", "clés"));
+            world.Lines["Take the Key and the Star Coin."] = Line("Prenez la [!g*0] et la [!g*1].", "A",
+                Links(Link("A", null, "Clé", "Key"), Link("A", null, "Pièce d'étoile", "Star Coin")));
+            var sentence = world.Lines["Take the Key and the Star Coin."];
+            // two keystrokes' worth of change, one after the other (the socle's diff is ONE hunk a step: a paste over both words would be one
+            // change straddling the words between, which loses both links)
+            var typing = LineWriter.Open("Take the Key and the Star Coin.", sentence, world);
+            typing = LineEditing.Type(typing, "Prenez la clef et la Pièce d'étoile.");
+            typing = LineEditing.Type(typing, "Prenez la clef et la pièce stellaire.");
+
+            var first = LineWriter.Finish(typing, world);
+            check(first.Refused == LineWriter.NeedsAnswer && first.Question.HasValue && first.Question.Value.Entry == "Key" && first.Edit.HasValue,
+                "two groups of words that are no writing of their terms: the first is asked, and the edit to keep comes with it", $"one question at a time, in the order of the text (refused {first.Refused}, question for {first.Question?.Entry}, edit kept {first.Edit.HasValue})");
+
+            var second = LineWriter.Finish(LineWriter.Answer(first.Edit.Value, EditAnswer.AllTexts, world), world);
+            check(second.Refused == LineWriter.NeedsAnswer && second.Question.HasValue && second.Question.Value.Entry == "Star Coin" && second.Edit.HasValue,
+                "the first answered, the SECOND is asked — not the first again", "the answer stays in the edit the panel keeps");
+
+            var done = LineWriter.Finish(LineWriter.Answer(second.Edit.Value, EditAnswer.OnlyThisText, world), world);
+            check(done.Refused == null && done.Question == null && done.Value == "Prenez la [!g*0] et la [!g*1]."
+                  && done.Terms.Count == 1 && done.Terms[0].Key == "Key" && done.Terms[0].Value.Forms.Any(f => f.Value == "clef")
+                  && done.Fields.Links[0].To == "Key" && done.Fields.Links[1].To == "Star Coin" && done.Fields.Links[1].Own == "pièce stellaire",
+                "both answered: the first words become a form of their term for all texts, the second stay this sentence's own",
+                "two answers, two effects, one write");
+            check(done.Tag == "H", "and the tag a person's writing takes is H", "LineEditing.TagAfterPerson");
         }
 
         private static void WhenAFileIsOfTheFormat1(Action<bool, string, string> check)
@@ -158,10 +191,10 @@ namespace UnityGameTranslator.Core.Checks
             var lines = new Dictionary<string, TranslationEntry> { ["Play"] = Line("Jouer", "A"), ["Note"] = Line("Voir [!g*0] (jeu)", "A") };
             var world = new LineWorld { Lines = lines };
             string typed = "Lancer [!g*0]";
-            var result = LineWriter.Correct("Play", lines["Play"], typed, "H", world);
+            var result = LineWriter.Correct("Play", lines["Play"], typed, world);
             check(result.Refused == null && ReferenceEquals(result.Value, typed) && result.Fields == null,
                 "a line of a file of the format 1 goes through as the very same string, a marker-like text included", "it is the game's text there");
-            var gameText = LineWriter.Correct("Note", lines["Note"], "Voir [!g*0] (jeu) encore", "H", world);
+            var gameText = LineWriter.Correct("Note", lines["Note"], "Voir [!g*0] (jeu) encore", world);
             check(gameText.Refused == null && gameText.Value == "Voir [!g*0] (jeu) encore" && gameText.Fields == null,
                 "and so is a line whose words spell the marker, in a file with no field", "a marker alone makes no file of the format 2");
             var again = LineWriter.Retranslated("Play", lines["Play"], "Jouer encore", TermIndex.Build(new KeyValuePair<string, TranslationLine>[0]), world);

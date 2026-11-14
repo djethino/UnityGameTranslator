@@ -20,6 +20,17 @@ namespace UnityGameTranslator.Core
         public Func<string, string> UpperFirst = Casing.UpperFirst;
         public Func<string, string> LowerFirst = Casing.LowerFirst;
 
+        /// <summary>The file as <see cref="LineEditing"/> reads it: its format by what it CONTAINS (<see cref="TranslationFormat.OfContent"/>) and its lists.</summary>
+        internal LineFile File()
+        {
+            IEnumerable<TranslationLine> Held()
+            {
+                foreach (var entry in Lines.Values)
+                    if (entry != null && entry.Fields != null) yield return entry.ToLine();
+            }
+            return new LineFile { Format = TranslationFormat.OfContent(HoldsGameLists, Held()), HasList = HasList };
+        }
+
         internal TranslationLine? EntryOf(string key)
             => key != null && Lines.TryGetValue(key, out var entry) && entry != null ? entry.ToLine() : (TranslationLine?)null;
     }
@@ -36,8 +47,17 @@ namespace UnityGameTranslator.Core
         /// <summary>Nothing differs from what the line was: nothing is to be written.</summary>
         public bool Changed;
 
-        /// <summary>A question to answer BEFORE anything is written (Correct only); the editor asks it and calls again with the answer.</summary>
+        /// <summary>A question to answer BEFORE anything is written (Correct and Finish only); the editor asks it, answers it on <see cref="Edit"/> and finishes again.</summary>
         public EditQuestion? Question;
+
+        /// <summary>
+        /// With a question: the edit, settled, that the editor KEEPS between its calls — the words typed and every answer already given stay in it, so two
+        /// questions in a row are two answers, never the first one asked again (<see cref="LineWriter.Answer"/>, <see cref="LineWriter.Finish"/>).
+        /// </summary>
+        public LineEdit? Edit;
+
+        /// <summary>The tag the person's writing takes (<see cref="LineEditing.TagAfterPerson"/>: H, except M and S which stay). A tag she chose by hand is the caller's, and wins.</summary>
+        public string Tag;
 
         /// <summary>Why the line may not be written (a <see cref="LineWrites"/> code or an editing code), null when it may.</summary>
         public string Refused;
@@ -73,84 +93,69 @@ namespace UnityGameTranslator.Core
         /// <summary>The correction changed words nobody has said what they are: the person must answer first.</summary>
         public const string NeedsAnswer = "needs-answer";
 
-        // ── A person's correction ────────────────────────────────────────────────────────────────
+        // ── A person's correction ─────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// A person corrected a sentence: <paramref name="clearText"/> is what she SAW and left (each link replaced by the words
-        /// it reads — never a marker). The line is rebuilt from it: <c>v</c> with its markers renumbered, the links, the forms
-        /// to add to terms, the refused entries.
+        /// Open a sentence for a person to correct. The editor KEEPS the <see cref="LineEdit"/> that comes back (typing with
+        /// <see cref="LineEditing.Type"/>, answering with <see cref="Answer"/>) and asks <see cref="Finish"/> when she saves.
+        /// </summary>
+        public static LineEdit Open(string key, TranslationEntry current, LineWorld world)
+            => LineEditing.Open(key, current?.ToLine(), null, world.File().Format, world.EntryOf, world.UpperFirst, world.LowerFirst);
+
+        /// <summary>The answer to the question the last <see cref="Finish"/> asked; finish again after it.</summary>
+        public static LineEdit Answer(LineEdit edit, EditAnswer choice, LineWorld world)
+            => LineEditing.Answer(edit, choice, world.EntryOf, world.UpperFirst, world.LowerFirst);
+
+        /// <summary>
+        /// A person corrected a sentence in ONE call, with no editor to ask her anything: <paramref name="clearText"/> is what she SAW and left
+        /// (each link replaced by the words it reads — never a marker). A question comes back in <see cref="LineWriting.Question"/> with the
+        /// edit to keep; the line is untouched.
         /// </summary>
         /// <param name="current">The line as it stands, or null when there is none.</param>
-        /// <param name="answer">The answer to the question about changed words, when the editor has asked it (a second call); null on the first.</param>
-        public static LineWriting Correct(string key, TranslationEntry current, string clearText, string tag, LineWorld world, EditAnswer? answer = null)
+        public static LineWriting Correct(string key, TranslationEntry current, string clearText, LineWorld world)
+            => Finish(LineEditing.Type(Open(key, current, world), clearText), world);
+
+        /// <summary>
+        /// Saving what a person typed. <see cref="LineEditing.Finish"/> decides — nothing changed, a text that cannot be saved, a question, a refusal
+        /// of the file, or the lines to write (the sentence first, then each term that gained a written form) — and this says it in the writer's words.
+        /// A line of the format 1 goes through as the same string: no field, no marker, no question.
+        /// </summary>
+        public static LineWriting Finish(LineEdit edit, LineWorld world)
         {
-            var writing = new LineWriting { Value = clearText, Fields = current?.Fields, Changed = true };
-
-            // A line with nothing of the format 2 and no marker in its words: the string goes through as it is.
-            bool plain = (current == null || current.Fields == null)
-                         && (current == null || current.Value == null || current.Value.IndexOf("[!g*", StringComparison.Ordinal) < 0);
-            if (plain)
+            var done = LineEditing.Finish(edit, world.File(), world.EntryOf, world.UpperFirst, world.LowerFirst);
+            var held = edit.Held;
+            string tag = LineEditing.TagAfterPerson(held?.Tag);
+            var writing = new LineWriting { Value = edit.Text, Changed = true, Tag = tag, Fields = held.HasValue ? LineFields.Of(held.Value) : null };
+            switch (done.Kind)
             {
-                writing.Changed = current == null || current.Value != clearText || current.Tag != tag;
-                return Check(key, writing, tag, current, world, byMachine: false);
-            }
-
-            var before = current.ToLine();
-            int format = FileFormat(world, before);
-            var original = LinkEditing.Show(before, format, world.EntryOf, world.UpperFirst, world.LowerFirst);
-            var edited = LinkEditing.Step(original, clearText);
-
-            var outcome = LinkEditing.Resume(original, edited, world.EntryOf, world.UpperFirst, world.LowerFirst);
-            if (outcome.Question.HasValue)
-            {
-                if (!answer.HasValue)
-                {
-                    writing.Question = outcome.Question;
+                case LineFinishKind.Nothing:
+                    writing.Value = held?.Value ?? string.Empty;
+                    // the words are the same: on a line of the format 1 only a tag she changes is a change (a machine's line she saves as hers); a sentence with links writes nothing
+                    writing.Changed = held.HasValue && !held.Value.HasFormat2Fields && held.Value.Tag != tag;
+                    break;
+                case LineFinishKind.Problem:
+                    writing.Refused = done.Code;
+                    writing.RefusedWords = $"The text of \"{edit.Key}\" cannot be saved as it stands ({done.Code}).";
+                    break;
+                case LineFinishKind.Question:
+                    writing.Question = done.Question;
+                    writing.Edit = done.Edit;
                     writing.Refused = NeedsAnswer;
-                    writing.RefusedWords = $"Words of \"{key}\" that are a link to \"{outcome.Question.Value.Entry}\" were changed: say whether the new words are another writing of that term for all texts, or for this text only.";
-                    return writing;
-                }
-                edited = LinkEditing.Answer(edited, outcome.Question.Value, answer.Value, world.EntryOf, world.UpperFirst, world.LowerFirst);
-                outcome = LinkEditing.Resume(original, edited, world.EntryOf, world.UpperFirst, world.LowerFirst);
-                if (outcome.Question.HasValue)
-                {
-                    // Another group of words asks as well: the editor asks again, one question at a time.
-                    writing.Question = outcome.Question;
-                    writing.Refused = NeedsAnswer;
-                    writing.RefusedWords = $"Words of \"{key}\" that are a link to \"{outcome.Question.Value.Entry}\" were changed: say whether the new words are another writing of that term for all texts, or for this text only.";
-                    return writing;
-                }
+                    writing.RefusedWords = $"Words of \"{edit.Key}\" that are a link to \"{done.Question.Value.Entry}\" were changed: say whether the new words are another writing of that term for all texts, or only here.";
+                    break;
+                case LineFinishKind.Refused:
+                    writing.Refused = done.Code;
+                    writing.RefusedWords = done.Words;
+                    break;
+                default:
+                    var sentence = done.Lines[0].Line;
+                    writing.Value = sentence.Value;
+                    writing.Fields = LineFields.Of(sentence);
+                    writing.Tag = sentence.Tag;
+                    for (int i = 1; i < done.Lines.Count; i++) writing.Terms.Add(new KeyValuePair<string, LineFields>(done.Lines[i].Key, LineFields.Of(done.Lines[i].Line)));
+                    break;
             }
-
-            if (outcome.Problem != null)
-            {
-                writing.Refused = outcome.Problem;
-                writing.RefusedWords = $"The text of \"{key}\" cannot be saved as it stands ({outcome.Problem}).";
-                return writing;
-            }
-            if (!outcome.Changed)
-            {
-                writing.Changed = false;
-                writing.Value = current.Value;
-                return writing;
-            }
-
-            writing.Value = outcome.V;
-            writing.Fields = (current.Fields ?? LineFields.None).WithLinks(outcome.Links).WithUnlinked(outcome.Unlinked);
-            if (writing.Fields.IsEmpty) writing.Fields = null;
-
-            // The forms a person added to a term: the term's line grows, and what reads it must say so.
-            var grown = new Dictionary<string, LineFields>(StringComparer.Ordinal);
-            if (outcome.NewForms != null)
-                foreach (var form in outcome.NewForms)
-                {
-                    if (!world.Lines.TryGetValue(form.Entry, out var term)) continue;
-                    var fields = grown.TryGetValue(form.Entry, out var already) ? already : (term.Fields ?? LineFields.None);
-                    grown[form.Entry] = fields.WithForm(form.Id, form.Text);
-                }
-            foreach (var kv in grown) writing.Terms.Add(kv);
-
-            return Check(key, writing, tag, current, world, byMachine: false);
+            return writing;
         }
 
         // ── The machine retranslated a line ─────────────────────────────────────────────────────
@@ -214,6 +219,11 @@ namespace UnityGameTranslator.Core
         }
 
         // ── What any writer owes the file ───────────────────────────────────────────────────────
+
+        // ⚠ Kept for <see cref="Retranslated"/> ALONE: the machine's path is not a conversation with a person, so it does not go through
+        // LineEditing (which opens, types, asks and finishes). A person's correction asks the same of the file by LineEditing.Finish; both end
+        // in the socle's `LineWrites.Refusal`, and nothing here copies one of its rules (the format is `TranslationFormat.OfContent`, the
+        // socle's too).
 
         private static LineWriting Check(string key, LineWriting writing, string tag, TranslationEntry previous, LineWorld world, bool byMachine)
         {

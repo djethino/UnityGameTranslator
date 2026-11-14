@@ -394,6 +394,9 @@ namespace UnityGameTranslator.Core.Checks
         /// </summary>
         private static void Section(string title, Action<Action<bool, string, string>> run)
         {
+            // A short run while a game is being played: UGT_ONLY=<part of a title> runs only the sections whose title holds it.
+            string only = Environment.GetEnvironmentVariable("UGT_ONLY");
+            if (only != null && title.IndexOf(only, StringComparison.OrdinalIgnoreCase) < 0) return;
             Console.WriteLine();
             Console.WriteLine(title);
             Console.WriteLine(new string('-', title.Length));

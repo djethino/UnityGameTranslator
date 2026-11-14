@@ -31,6 +31,7 @@ namespace UnityGameTranslator.Core.Checks
             WhenAnOpenHoleKeepsAName(check);
             WhatAnOpenHoleCosts(check);
             ASlotThatIsAnEntryOfAList(check);
+            WhatClosedSlotsCost(check);
             WhatTemplatesAsPiecesCost(check);
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
@@ -742,6 +743,68 @@ namespace UnityGameTranslator.Core.Checks
                 "a slot that agrees with another takes the form of the class the other's entry gives", "`class[template id]` of the entry in the slot it agrees with, `use` by class");
             check(display.ByToken("Lost Axe") == null, "a slot over a list the file does not hold matches nothing", "the problem is the file's, said by FormatTwoIndex.Problems");
             check(display.ByToken("You found a Axe.") == "Vous avez trouve Hache." && display.FormatTwo.Lists.Count == 3, "the display holds what the file said of its lists", "read once, with every index");
+        }
+
+        // What closed slots cost, the WORST case: two lists of short entries (400 of one character, 435 of two — an entry stands almost anywhere in
+        // a text of that script), 322 templates of every shape (the slot after a fixed text, before one, both sides, two slots touching, entries
+        // glued), 20 anchors that the text holds over and over, and texts of 200, 2 000 and 20 000 characters made of nothing but entries and
+        // anchors. Through the ladder's rung (ByToken), the composition (Composed) and the one that keeps unknown words (Keeping): time and
+        // bytes, once each.
+        private static void WhatClosedSlotsCost(Action<bool, string, string> check)
+        {
+            var random = new Random(41);
+            string Han(int i) => ((char)(0x4E00 + i)).ToString();
+            var one = new List<string>(); var two = new List<string>();
+            for (int i = 0; i < 400; i++) one.Add(Han(i));
+            for (int i = 0; i < 435; i++) two.Add(Han(400 + i % 200) + Han(600 + i / 2));
+            var file = new JObject { ["_engine_version"] = 2, ["_uuid"] = "u", ["_lists"] = new JObject { ["lists"] = new JObject {
+                ["one"] = new JObject { ["values"] = new JArray(one) }, ["two"] = new JObject { ["values"] = new JArray(two), ["join"] = "" } } } };
+            foreach (string e in one.Concat(two)) file[e] = new JObject { ["v"] = "t" + e, ["t"] = "A" };
+            string[] anchors = Enumerable.Range(0, 20).Select(i => Han(900 + i) + Han(950 + i)).ToArray();
+            int templates = 0;
+            for (int a = 0; a < 20; a++)
+                foreach (string shape in new[] { "{0}[!L*one]", "[!L*two]{0}", "[!L*one]{0}[!L*two]", "{0}[!L*one][!L*two]", "{0}[!L*one*]", "[!L*two*]{0}", "{0}[!L*two]!", "<b>[!L*one]</b>{0}" })
+                    for (int copy = 0; copy < 2 && templates < 322; copy++)
+                    {
+                        string key = string.Format(shape, anchors[a]) + (copy == 0 ? "" : Han(1000 + a));
+                        if (file[key] != null) continue;
+                        file[key] = new JObject { ["v"] = string.Format(shape, "x" + a), ["t"] = "A" };
+                        templates++;
+                    }
+            var store = TranslationFileEntries.ReadAll(file).Entries;
+            var display = new DisplayMatch(store);
+            display.UseFormatTwo(file["_lists"]);
+            var compose = typeof(DisplayMatch).GetMethod("Compose", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var report = new System.Text.StringBuilder();
+            long worstKb = 0;
+            // a text asked once beforehand, so that compiling is not counted as the cost of a search
+            display.Keeping(string.Concat(Enumerable.Range(0, 60).Select(q => anchors[q % 20] + one[q])), out _);
+            foreach (int chars in new[] { 200, 2000, 20000 })
+            {
+                var sb = new System.Text.StringBuilder();
+                while (sb.Length < chars)
+                {
+                    sb.Append(anchors[random.Next(20)]);
+                    for (int k = random.Next(1, 5); k > 0; k--) sb.Append(random.Next(2) == 0 ? one[random.Next(400)] : two[random.Next(435)]);
+                }
+                string text = sb.ToString();
+                foreach (string way in new[] { "ByToken", "Composed", "Keeping" })
+                {
+                    string asked = text + Han(1500 + (way == "ByToken" ? 0 : way == "Composed" ? 1 : 2));
+                    GC.Collect();
+                    long a0 = GC.GetAllocatedBytesForCurrentThread();
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    if (way == "ByToken") display.ByToken(asked);
+                    else if (way == "Composed") display.Composed(asked, out _);
+                    else display.Keeping(asked, out _);
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                    worstKb = Math.Max(worstKb, kb);
+                    report.Append($"[{way} {text.Length}] {ms:F0} ms {kb / 1024} MB; ");
+                }
+            }
+            check(true, $"MEASURED closed slots, worst case ({templates} templates, {display.FormatTwo.Templates.Count} closed): " + report, "entries of one and two characters stand almost anywhere in the text, and the anchors stand over and over");
+            check(worstKb < 1000 * 1024, $"a text of 20 000 characters of entries allocates under {1000} MB through the rung, the composition and the keeping one (worst {worstKb / 1024} MB)", "it was 66 GB and 43 s before a closed slot was bounded by its longest entry and glued entries were left out of the pieces");
         }
 
         // What an OPEN hole costs (the bench switch off, then ON): 50 000 words and 5 000 templates `[!T*0] anchorN [!T*1]` (an open hole at

@@ -56,6 +56,8 @@ namespace UnityGameTranslator.Core
             public string AfterFirstHole;
             /// <summary>One of its closed slots takes several entries glued: no length bounds its span but the line's.</summary>
             public bool Repeated;
+            /// <summary>For each hole, the longest entry a closed slot can hold, or -1 for a hole that is not closed.</summary>
+            public int[] ClosedBound;
             /// <summary>The identifier of the key (<c>TemplateIds.Of</c>): what an entry's `use` and `class` are keyed by; worked out when first asked.</summary>
             public string Id;
             /// <summary>Which of two templates a line matches is the more specific: more fixed text.</summary>
@@ -309,7 +311,14 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>How long a span a template may fill: its fixed text and, for each hole, what a hole can hold — but a closed slot of several entries glued, which only the line bounds.</summary>
-        private static int Reach(Template t, int maxHole, int line) => t.Repeated ? line : t.FixedLength + t.Order.Count * maxHole;
+        private static int Reach(Template t, int maxHole, int line)
+        {
+            if (t.Repeated) return line;
+            // a closed slot holds an entry: no longer than the longest of its list, however long the line's runs of letters are
+            int reach = t.FixedLength;
+            for (int i = 0; i < t.Order.Count; i++) reach += t.ClosedBound[i] >= 0 ? t.ClosedBound[i] : maxHole;
+            return reach;
+        }
 
         /// <summary>The template's pattern, holes and tags, worked out once; false when the key turns out to be no template.</summary>
         private bool Prepare(Template t)
@@ -319,7 +328,7 @@ namespace UnityGameTranslator.Core
             string key = t.Key;
             var holes = HolesOf(key);
             var order = new List<string>(); var tags = new List<string>(); var touching = new List<int>();
-            var literals = new List<IList<TemplatePattern.Item>>(); var kinds = new List<TemplatePattern.HoleKind>(); var sets = new List<ClosedSet>();
+            var literals = new List<IList<TemplatePattern.Item>>(); var kinds = new List<TemplatePattern.HoleKind>(); var sets = new List<ClosedSet>(); var closedBound = new List<int>();
             var fixedText = new StringBuilder();
             string longest = "";
             bool moreLines = false;
@@ -342,9 +351,11 @@ namespace UnityGameTranslator.Core
                     // a slot over a list the file does not hold, or holds no entry of that is a line of it, can match nothing
                     if (set == null || set.Count == 0) { t.Dead = true; return false; }
                     kinds.Add(repeated ? TemplatePattern.HoleKind.ClosedRepeated : TemplatePattern.HoleKind.Closed);
+                    closedBound.Add(set.Longest);
                     if (repeated) t.Repeated = true;
                 }
                 else kinds.Add(TemplatePattern.HoleKind.Line);
+                if (set == null) closedBound.Add(-1);
                 sets.Add(set);
                 order.Add(hole.Value);
                 at = hole.Index + hole.Length;
@@ -364,7 +375,7 @@ namespace UnityGameTranslator.Core
             t.ClosesOnGlue = !t.ClosesOnHole && flatTail.Length > 0 && !IsContent(flatTail, flatTail.Length - 1);
             t.FirstFlat = flatHead.Length > 0 ? flatHead[0] : '\0'; t.LastFlat = flatTail.Length > 0 ? flatTail[flatTail.Length - 1] : '\0';
             t.AfterFirstHole = literals.Count > 1 && literals[1].Count == 1 ? literals[1][0].Text : null;
-            t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
+            t.ClosedBound = closedBound.ToArray(); t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
             t.Pattern = new TemplatePattern(literals, kinds, sets); t.Breaks = breaks; t.MoreLines = moreLines || tags.Count > 0;
             return true;
         }
@@ -463,7 +474,9 @@ namespace UnityGameTranslator.Core
             {
                 var t = _templatesBySequence[id];
                 // a template of several lines is the ladder's; a piece lives in one line
-                if (!Prepare(t) || t.Key.IndexOf((char)10) >= 0) continue;
+                // (and a slot of entries glued is no piece: any run of them from any start to any end is a span, n² of them in a line of n
+                // characters — 43 s for a line of 20 000 where every character is an entry. Such a template answers a whole text.)
+                if (!Prepare(t) || t.Key.IndexOf((char)10) >= 0 || t.Repeated) continue;
                 (found ?? (found = new List<Template>())).Add(t);
             }
             found?.Sort((a, b) => a.Specificity != b.Specificity ? b.Specificity.CompareTo(a.Specificity) : a.Sequence.CompareTo(b.Sequence));

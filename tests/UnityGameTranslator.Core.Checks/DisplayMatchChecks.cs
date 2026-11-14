@@ -219,6 +219,34 @@ namespace UnityGameTranslator.Core.Checks
             check(indexMs * 4 <= readMs * 3 && indexMb * 2 <= readMb,
                 $"the indexes cost less than reading the same file — at most three quarters of its time, half of its allocation: {indexMs:F0} ms and {indexMb} MB against {readMs:F0} ms and {readMb} MB",
                 "built at load, so the load pays them — and a load already blocks the game's main thread; this ceiling is what keeps the next rung from doubling it unnoticed");
+
+            // The same file with a tenth of its lines carrying tags and a number slot (rich text: most of what the case, markup,
+            // composition and redress rungs index with more work). A line with tags costs several times a plain one to index.
+            // ⚠ **A RATCHET, not the target**: the aim is the half above; measured on this file the indexes allocate 128 MB against
+            // the read's 201 (0.64, on 2026-11-14; with a fifth of the lines tagged, 213 against 215 — the redress rungs 29 of
+            // those, case 67, markup 35, composition 75), so the ceiling here is the read itself — what is held is that it does not
+            // get worse. Whether to lighten the rungs that cost
+            // most or to accept it is the lead's (2026-11-14). The time is not held here.
+            for (int i = 0; i < lines; i += 10)
+                store["<b>" + Word(i) + "</b> [!v*0] <i>" + Word(random.Next(lines)) + "</i>"] = Line("<b>t" + i + "</b> [!v*0] <i>u" + i + "</i>");
+            var tagged = new JObject();
+            TranslationFileEntries.WriteInto(tagged, store);
+            string taggedText = tagged.ToString(Newtonsoft.Json.Formatting.None);
+            long taggedReadMb = 0;
+            for (int run = 0; run < 2; run++)
+            {
+                long r0 = GC.GetAllocatedBytesForCurrentThread();
+                GC.KeepAlive(TranslationFileEntries.ReadAll(JObject.Parse(taggedText)));
+                taggedReadMb = (GC.GetAllocatedBytesForCurrentThread() - r0) / 1048576;
+            }
+            GC.Collect();
+            long t0 = GC.GetAllocatedBytesForCurrentThread();
+            var taggedDisplay = new DisplayMatch(store);
+            long taggedMb = (GC.GetAllocatedBytesForCurrentThread() - t0) / 1048576;
+            GC.KeepAlive(taggedDisplay);
+            check(taggedMb <= taggedReadMb,
+                $"with a tenth of the lines carrying tags and a slot, the indexes allocate no more than the read does (ratchet): {taggedMb} MB against {taggedReadMb} MB",
+                "the target is half of the read's; this holds what is, so a new rung cannot make a tag-heavy file worse unnoticed");
         }
 
         // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.

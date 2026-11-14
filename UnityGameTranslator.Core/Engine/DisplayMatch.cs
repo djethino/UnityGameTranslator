@@ -86,6 +86,7 @@ namespace UnityGameTranslator.Core
             ClearMarkup();
             ClearComposed();
             ClearTyping();
+            ClearRedress();
         }
 
         private void Enter(string key)
@@ -95,6 +96,7 @@ namespace UnityGameTranslator.Core
             EnterMarkup(key);
             EnterComposed(key);
             EnterTyping(key);
+            EnterRedress(key);
         }
     }
 }

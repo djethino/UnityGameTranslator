@@ -36,7 +36,7 @@ namespace UnityGameTranslator.Core
     }
 
     /// <summary>Which rung of the ladder answered. <see cref="None"/> on a miss.</summary>
-    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Composed }
+    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Redress, Composed }
 
     /// <summary>
     /// The gate's answer, with the one thing every caller needs after a miss: the text in the
@@ -290,6 +290,15 @@ namespace UnityGameTranslator.Core
                 string byMarkup = DisplayMatch.WithControls(display.ByMarkup(bare), held);
                 if (byMarkup != null)
                     return GateLookup.Found(GateStage.Markup, Restore(byMarkup, extractedNumbers, extractedVars, variables), normalizedText);
+
+                // The same words under tags the game added or moved (DisplayMatch.ByRedress), and with its slots filled
+                // too (ByRedressHoles) — each shown run of tags put where the translation says it has a certain place.
+                string byRedress = DisplayMatch.WithControls(display.ByRedress(bare), held);
+                if (byRedress != null)
+                    return GateLookup.Found(GateStage.Redress, Restore(byRedress, extractedNumbers, extractedVars, variables), normalizedText);
+                string byRedressHoles = DisplayMatch.WithControls(display.ByRedressHoles(bare), held);
+                if (byRedressHoles != null)
+                    return GateLookup.Found(GateStage.Redress, Restore(byRedressHoles, extractedNumbers, extractedVars, variables), normalizedText);
 
                 // A line the game assembled from several texts the file holds: every piece known, the glue shown
                 // (DisplayMatch.Composed). The words a text holds that no entry knows are not answered here — that is

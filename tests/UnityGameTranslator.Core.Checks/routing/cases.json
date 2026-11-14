@@ -1233,7 +1233,7 @@
     {"id": "reveal/a-reveal-after-our-text-is-not-answered-by-a-rung-while-its-whole-begins-a-longer-text", "why": "the whole made of our source and what the game typed after it (`Hello. Sun`) is the same text as a line of the file in another case (`hello. sun`), and the beginning of a longer one: answered by the case rung while it types, the sentence would show its middle translated and the rest typed after it. Held until it is no longer a beginning", "file": {"Hello.": "Bonjour.", "hello. sun": "bonjour. soleil", "Hello. Sun Room": "Bonjour. Salle du Soleil"}, "steps": [{"f": 1, "t": 0.0, "write": "Hello.", "shows": "Bonjour."}, {"f": 40, "t": 1.0, "append": " "}, {"f": 41, "t": 1.05, "append": "S"}, {"f": 42, "t": 1.1, "append": "u"}, {"f": 43, "t": 1.15, "append": "n", "shows": "Bonjour. Sun"}, {"f": 44, "t": 1.2, "append": " "}, {"f": 45, "t": 1.25, "append": "R"}, {"f": 46, "t": 1.3, "append": "o"}, {"f": 47, "t": 1.35, "append": "o"}, {"f": 48, "t": 1.4, "append": "m", "shows": "Bonjour. Salle du Soleil"}], "queued": []},
     {"id": "markup/the-same-words-under-the-tags-the-game-made-are-answered-in-those-tags", "why": "the game rewrites its own tags at launch: `<highlight>broom</highlight>` is shown `<color=#2EA9E6>broom</color>`. The line the file holds is found by its words with the tags lifted, and its translation is given the tags SHOWN", "file": {"<highlight>broom</highlight> is here": "Le <highlight>balai</highlight> est là"}, "steps": [{"f": 1, "t": 0.0, "write": "<color=#2EA9E6>broom</color> is here", "shows": "Le <color=#2EA9E6>balai</color> est là"}], "queued": []},
     {"id": "markup/a-translation-holding-a-tag-its-key-did-not-has-no-place-for-the-shown-tags", "why": "the translator added a tag (`<i>!</i>`) the key never had: which shown tag it stands for is not known, so nothing is answered and the line is sent as any unknown line", "file": {"Open <b>door</b>": "Ouvrir <b>porte</b><i>!</i>"}, "steps": [{"f": 1, "t": 0.0, "write": "Open <color=#FF0000>door</color>", "shows": "Open <color=#FF0000>door</color>"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["Open <color=#FF0000>door</color>"]},
-    {"id": "markup/a-line-with-another-number-of-tags-is-not-the-same-line", "why": "one tag shown where the key has two: the words may be the same but the markup is not a rewriting of the key's — nothing is answered", "file": {"Open <b>door</b>": "Ouvrir la <b>porte</b>"}, "steps": [{"f": 1, "t": 0.0, "write": "Open <color=#FF0000>door", "shows": "Open <color=#FF0000>door"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["Open <color=#FF0000>door"]},
+    {"id": "markup/a-line-with-another-number-of-tags-is-not-the-same-line", "why": "one tag shown where the key has two: not a rewriting of the key's markup (the markup rung answers nothing), but the same words dressed again — the redress rung answers it, the tag shown put where the key's own tag stood", "file": {"Open <b>door</b>": "Ouvrir la <b>porte</b>"}, "steps": [{"f": 1, "t": 0.0, "write": "Open <color=#FF0000>door", "shows": "Ouvrir la <color=#FF0000>porte"}, {"f": 30, "t": 0.6, "tick": true}], "queued": []},
     {"id": "markup/the-games-invisible-character-beside-a-tag-is-given-back-where-it-stood", "why": "a game writes `<T>tool shed</T>` as `<color=#18c6ff>tool shed\u001c</color>`, a control character beside the closing tag: it belongs to the markup, not to the words. Taken out to find the line, put back after the same tag so the game finds its character", "file": {"<T>tool shed</T>": "<T>remise</T>"}, "steps": [{"f": 1, "t": 0.0, "write": "<color=#18c6ff>tool shed\u001c</color>", "shows": "<color=#18c6ff>remise\u001c</color>"}], "queued": []},
     {"id": "reveal/a-short-label-written-whole-over-a-sent-reveal-is-answered-though-it-begins-a-longer-text", "why": "a component that revealed a text and had it sent is given a SHORTER one in one write (a label replacing a sentence): that write proves no growth, so its text is a text whatever longer key of the file begins with the same words. Held as the beginning of one, a short label would stay in the source language", "file": {"Sun": "Soleil", "Sun Room": "Salle du Soleil"}, "steps": [{"f": 1, "t": 0.0, "write": "Hel"}, {"f": 2, "t": 0.05, "write": "Hell"}, {"f": 3, "t": 0.1, "write": "Hello"}, {"f": 40, "t": 0.9, "tick": true}, {"f": 50, "t": 1.0, "write": "Sun", "shows": "Soleil"}], "queued": ["Hello"]},
     {"id": "composed/a-tooltip-made-of-known-entries-is-composed-with-the-glue-shown", "why": "a tooltip the game assembles from entries the file holds, one per line, each with its number: no entry is the whole, every piece is known, the glue (sign, space, number slot) is the game's and stays", "file": {"Strength": "Force", "Agility": "Agilité"}, "steps": [{"f": 1, "t": 0.0, "write": "Strength +5\nAgility 3", "shows": "Force +5\nAgilité 3"}], "queued": []},
@@ -1339,6 +1339,77 @@
         { "f": 5, "t": 1.0, "c": 1, "write": "* Door opened", "shows": "* Door opened" },
         { "f": 5, "t": 1.0, "c": 1, "write": "Nothing to say" , "shows": "Nothing to say" },
         { "f": 6, "t": 1.02, "c": 1, "tick": true, "shows": "Nothing to say" }
+      ]
+    },
+    {
+      "id": "markup/a-line-the-game-dresses-again-gets-its-tags-back-in-the-translation",
+      "why": "the game rewrites a stored line's markup at display, adding tags inside it (`[Craft] <g>…</g>` shown `<color>[<b>Craft</b>]</color> <color>…</color>`): same text without tags, so the key's translation, each shown run of tags put back where the key had its own or against a bracket the translation keeps — composed piece by piece, the label would stay in the source language",
+      "file": { "[Craft] <g>Spend [!v*0] Gems.</g>": "[Forger] <g>Dépenser [!v*0] Gemmes.</g>" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "<color=#CCEAFF>[<b>Craft</b>]</color> <color=#80FF80>Spend 6 Gems.</color>", "shows": "<color=#CCEAFF>[<b>Forger</b>]</color> <color=#80FF80>Dépenser 6 Gemmes.</color>" }
+      ],
+      "queued": []
+    },
+    {
+      "id": "markup/a-line-the-game-dresses-again-and-fills-gets-its-tags-and-values-back",
+      "why": "the game rewrites the line's markup AND fills its slots: its own tags exchanged for colours, a slot given a name in a colour, the brackets around that slot taken (`[{0}]`, the game's mark for what it colours) — matched without tags, the name a line of the file, so the key's translation with the name's, its brackets taken too, each shown run of tags at a slot's edge, where the key had its own, or against a bracket",
+      "file": { "[Trade] <b>Give [[!v*0]].</b> <g>Get [!v*1] Gems.</g>": "[Échanger] <b>Donner [[!v*0]].</b> <g>Obtenir [!v*1] Gemmes.</g>", "Old Maps": "Vieilles cartes" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "<color=#CCEAFF>[<b>Trade</b>]</color> <color=#FF8080>Give <color=#C9C9C9>Old Maps</color>.</color> <color=#80FF80>Get 10 Gems.</color>", "shows": "<color=#CCEAFF>[<b>Échanger</b>]</color> <color=#FF8080>Donner <color=#C9C9C9>Vieilles cartes</color>.</color> <color=#80FF80>Obtenir 10 Gemmes.</color>" }
+      ],
+      "queued": []
+    },
+    {
+      "id": "markup/slots-touching-between-brackets-are-one-hole-the-game-fills-whole",
+      "why": "`[{0}{1}]` keyed `[[!v*0][!v*1]]` (a name and its `+`): the game fills the pair with one name in a colour and takes the brackets — one hole, the name a line of the file, translated in its place",
+      "file": { "[Swap Two] <b>Give [[!v*0][!v*1]] and [[!v*2][!v*3]].</b> <g>Get [!v*4] Rare Gem.</g>": "[Échange deux] <b>Donnez [[!v*0][!v*1]] et [[!v*2][!v*3]].</b> <g>Obtenez [!v*4] Gemme rare.</g>", "Iron Bar+": "Barre de fer+" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "<color=#CCEAFF>[<b>Swap Two</b>]</color> <color=#FF8080>Give <color=#C9C9C9>Iron Bar+</color> and <color=#C9C9C9>Iron Bar+</color>.</color> <color=#80FF80>Get 1 Rare Gem.</color>", "shows": "<color=#CCEAFF>[<b>Échange deux</b>]</color> <color=#FF8080>Donnez <color=#C9C9C9>Barre de fer+</color> et <color=#C9C9C9>Barre de fer+</color>.</color> <color=#80FF80>Obtenez 1 Gemme rare.</color>" }
+      ],
+      "queued": []
+    },
+    {
+      "id": "markup/an-element-of-slots-the-game-replaces-by-a-name-and-its-dressed-keywords-are-holes",
+      "why": "the key holds an element of its own markup made of slots only (`<ITEM>[!v*2]|[!v*3]</ITEM>`) and keywords between asterisks; the game fills the numbers, replaces the element whole by an item's name in a colour and dresses the keywords — each a hole: the name a line of the file, translated, each keyword the translation's keyword of the same rank; the states on the way are held for the game, the finished line is answered whole",
+      "file": { "[!v*0] Might.\n*Defeat in the arena*: *Break* itself and field [!v*1] <ITEM>[!v*2]|[!v*3]</ITEM> to random free spots.": "[!v*0] Puissance.\n*Défaite dans l'arène* : *Briser* lui-même et placer [!v*1] <ITEM>[!v*2]|[!v*3]</ITEM> sur des places libres aléatoires.", "Tiny Lamp": "Petite lampe", "Defeat": "Défaite", "Break": "Briser" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "4 Might.\n*Defeat in the arena*: *Break* itself and field 2 <ITEM>91092|1</ITEM> to random free spots.", "shows": "4 Might.\n*Defeat in the arena*: *Break* itself and field 2 <ITEM>91092|1</ITEM> to random free spots." },
+        { "f": 5, "t": 1.001, "c": 1, "write": "<color=#F4FF58>4</color> Might.\n*Defeat in the arena*: *Break* itself and field <color=#F4FF58>2</color> <color=#FFFE51>Tiny Lamp</color> to random free spots.", "shows": "<color=#F4FF58>4</color> Might.\n*Defeat in the arena*: *Break* itself and field <color=#F4FF58>2</color> <color=#FFFE51>Tiny Lamp</color> to random free spots." },
+        { "f": 5, "t": 1.002, "c": 1, "write": "<color=#F4FF58>4</color> Might.\n<color=#A40000>Defeat in the arena</color>: <color=#904DF3>Break</color> itself and field <color=#F4FF58>2</color> <color=#FFFE51>Tiny Lamp</color> to random free spots.", "shows": "<color=#F4FF58>4</color> Puissance.\n<color=#A40000>Défaite dans l'arène</color> : <color=#904DF3>Briser</color> lui-même et placer <color=#F4FF58>2</color> <color=#FFFE51>Petite lampe</color> sur des places libres aléatoires." }
+      ],
+      "queued": []
+    },
+    {
+      "id": "markup/a-filled-slot-the-file-does-not-know-is-not-redressed",
+      "why": "the same line, its slot holding a name the file has no line for: no translation for the name, so none for the line by the redress — never the source's words left inside a translated sentence",
+      "file": { "[Trade] <b>Give [[!v*0]].</b> <g>Get [!v*1] Gems.</g>": "[Échanger] <b>Donner [[!v*0]].</b> <g>Obtenir [!v*1] Gemmes.</g>" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "<color=#CCEAFF>[<b>Trade</b>]</color> <color=#FF8080>Give <color=#C9C9C9>Odd Things</color>.</color> <color=#80FF80>Get 10 Gems.</color>", "shows": "<color=#CCEAFF>[<b>Trade</b>]</color> <color=#FF8080>Give <color=#C9C9C9>Odd Things</color>.</color> <color=#80FF80>Get 10 Gems.</color>" }
+      ]
+    },
+    {
+      "id": "markup/a-tag-the-game-adds-inside-a-sentence-has-no-place-in-the-translation",
+      "why": "a tag shown in the middle of a sentence, where the key has none and no bracket stands: its place in another language is not known — no answer by the redress (the words would move under it)",
+      "file": { "Spend [!v*0] Gems.": "Dépenser [!v*0] Gemmes." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "Spend 6 <b>Big</b> Gems.", "shows": "Spend 6 <b>Big</b> Gems." }
+      ]
+    },
+    {
+      "id": "markup/a-line-wrapped-in-a-tag-by-the-game-with-its-own-tags-inside-is-redressed",
+      "why": "no slot here: the redress rung alone. The game wraps the whole line in a colour and keeps the key's own tag inside — more tags shown than the key has, so the markup rung (as many tags) refuses; the words are the same, and each shown tag has a certain place: the line's two edges, and where the key had its own",
+      "file": { "Open the <b>chest</b> slowly.": "Ouvrir le <b>coffre</b> lentement." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "<color=#FFFFFF>Open the <b>chest</b> slowly.</color>", "shows": "<color=#FFFFFF>Ouvrir le <b>coffre</b> lentement.</color>" }
+      ],
+      "queued": []
+    },
+    {
+      "id": "markup/a-tag-the-game-puts-inside-a-line-with-none-has-no-place",
+      "why": "the key holds no tag and no bracket: a tag shown in the middle of its sentence has no certain place in another language (the words would move under it) — no answer by the redress",
+      "file": { "Open the door.": "Ouvrir la porte." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "Open <b>the</b> door.", "shows": "Open <b>the</b> door." }
       ]
     }
   ]

@@ -963,6 +963,42 @@ namespace UnityGameTranslator.Core
         internal static readonly LinkIndex Links = new LinkIndex(
             Common.Casing.UpperFirst, Common.Casing.LowerFirst, line => Adapter?.LogInfo(line));
 
+        /// <summary>The file as the line writers (Engine/LineWriter) need it: its lines, its lists, its format.</summary>
+        private static LineWorld WriterWorld() => new LineWorld
+        {
+            Lines = TranslationCache,
+            HasList = Store.HasList,
+            HoldsGameLists = Store.HoldsGameLists,
+        };
+
+        // The terms of the file, indexed ONCE for finding them in the words of a retranslation (Common.TermIndex: immutable).
+        // Built when first asked, forgotten when a line that is or was a term changes, or the whole file does — by event.
+        private static TermIndex _termIndex;
+        private static readonly HashSet<string> _termKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        private static void RememberTerms()
+        {
+            lock (lockObj)
+            {
+                _termKeys.Clear();
+                foreach (var kv in TranslationCache)
+                    if (kv.Value?.Fields != null && kv.Value.Fields.Term) _termKeys.Add(kv.Key);
+                _termIndex = null;
+            }
+        }
+
+        private static TermIndex Terms()
+        {
+            lock (lockObj)
+            {
+                if (_termIndex != null) return _termIndex;
+                var lines = new List<KeyValuePair<string, TranslationLine>>();
+                foreach (var kv in TranslationCache)
+                    if (kv.Value?.Fields != null && kv.Value.Fields.Term) lines.Add(new KeyValuePair<string, TranslationLine>(kv.Key, kv.Value.ToLine()));
+                return _termIndex = TermIndex.Build(lines);
+            }
+        }
+
         /// <summary>
         /// A line of the game's translation was added, edited, replaced or removed: the sentences that read it
         /// are read again, and what they now show goes into the index of our own output and to the screen by
@@ -975,6 +1011,13 @@ namespace UnityGameTranslator.Core
             lock (lockObj)
             {
                 moved = Links.LineChanged(TranslationCache, key);
+                // A term gained, lost or changed: the index of terms is made again when next asked.
+                bool isTerm = TranslationCache.TryGetValue(key, out var changed) && changed.Fields != null && changed.Fields.Term;
+                if (isTerm != _termKeys.Contains(key) || isTerm)
+                {
+                    if (isTerm) _termKeys.Add(key); else _termKeys.Remove(key);
+                    _termIndex = null;
+                }
                 // The ways the game shows this line other than the file writes it (Engine/DisplayMatch): its key is new to them.
                 DisplayMatch.For(TranslationCache).Added(key);
             }
@@ -3309,6 +3352,7 @@ namespace UnityGameTranslator.Core
                 // 🔴 What the sentences that cite a term SHOW is worked out here, once, BEFORE the reverse
                 // index is built from it: our own output coming back is the shown text, never the marker.
                 Links.Rebuild(TranslationCache);
+                RememberTerms();
                 // The indexes of the ways the game shows a line other than the file writes it, made here with the
                 // file rather than at the first text asked on the screen.
                 DisplayMatch.For(TranslationCache);
@@ -4325,12 +4369,15 @@ namespace UnityGameTranslator.Core
                 foreach (var kvp in merged)
                     TranslationCache[kvp.Key] = kvp.Value;
                 Links.Rebuild(TranslationCache);
+                RememberTerms();
                 DisplayMatch.For(TranslationCache).Rebuild();
                 ContentChanged();
             }
         }
 
-        public static void SetTranslationFromEditor(string key, string newValue, string tag = "H")
+        /// <param name="answer">The answer to the question a correction may ask (words that are no known writing of a term), when the
+        /// editor has asked it; null on the first call.</param>
+        public static void SetTranslationFromEditor(string key, string newValue, string tag = "H", EditAnswer? answer = null)
         {
             if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(newValue)) return;
             if (string.IsNullOrEmpty(tag)) tag = "H";
@@ -4371,12 +4418,27 @@ namespace UnityGameTranslator.Core
                 return;
             }
 
-            // Under the cache's lock: the worker adds lines under it (see ReplaceTranslations).
+            // 🔴 The line is rebuilt by the writer (Engine/LineWriter.Correct), never edited in place: a sentence that holds links
+            // keeps them, and a term keeps its forms, whatever the person changed beside them — and what she changed that nobody
+            // has said what it is (words that are no known writing of a term) is a question, not a guess. The panel that asks
+            // it is not there yet: until it is, such a correction is refused and the line is left as it was.
+            List<string> grownTerms = null;
             lock (lockObj)
             {
-                if (TranslationCache.TryGetValue(key, out var existing))
+                TranslationCache.TryGetValue(key, out var existing);
+                var writing = LineWriter.Correct(key, existing, newValue, tag, WriterWorld(), answer);
+                if (writing.Refused != null)
                 {
-                    existing.Value = newValue;
+                    if (DiagnosticOnce.First("Editor.refused", key + "\u0001" + writing.Refused))
+                        LogWarning($"[Editor] REFUSED to save: {writing.RefusedWords}");
+                    return;
+                }
+                if (existing != null && !writing.Changed && existing.Tag == tag) return;
+
+                if (existing != null)
+                {
+                    existing.Value = writing.Value;
+                    existing.Fields = writing.Fields;
                     existing.Tag = tag;
                     // Editing never changes the capture order; only entries that
                     // somehow have no index yet get one (defensive — LoadCache
@@ -4388,10 +4450,17 @@ namespace UnityGameTranslator.Core
                 }
                 else
                 {
-                    TranslationCache[key] = new TranslationEntry { Value = newValue, Tag = tag, Index = NextOrderIndex() };
+                    TranslationCache[key] = new TranslationEntry { Value = writing.Value, Tag = tag, Fields = writing.Fields, Index = NextOrderIndex() };
+                }
+                // The forms a person added to terms: those lines grew, and what reads them must be told.
+                foreach (var term in writing.Terms)
+                {
+                    TranslationCache[term.Key].Fields = term.Value;
+                    (grownTerms ?? (grownTerms = new List<string>())).Add(term.Key);
                 }
                 ContentChanged();
             }
+            if (grownTerms != null) foreach (string term in grownTerms) LineChangedForLinks(term);
 
             // Reverse cache sync so the new value isn't detected as untranslated text. The GAME's:
             // this door only ever writes the game's lines (it refuses an interface key above).
@@ -4695,6 +4764,12 @@ namespace UnityGameTranslator.Core
 
             AddToCache(normalizedKey, accepted, request.IsOwnUI ? "M" : "A");
 
+            // 🔴 The line it replaces held fields (a term's forms, a sentence's links): AddToCache made a fresh one. The writer finds the
+            // links again in the new words and keeps what the line held beside them (Engine/LineWriter.Retranslated); if the file may not
+            // be written so, the line goes back as it was.
+            if (!request.IsOwnUI && request.Previous != null && request.Previous.Fields != null)
+                KeepFieldsOfRetranslated(request, normalizedKey);
+
             // Keep the line where it was in the file: the editors sort on the capture order, and a
             // key re-added after a removal would otherwise jump to the end of a list the human is
             // reading top to bottom.
@@ -4738,6 +4813,35 @@ namespace UnityGameTranslator.Core
                 // Told, not just repaired: an editor is showing a waiting row for each of these.
                 FinishRetranslation(request, request.PreviousValue, RetranslateOutcome.Failed);
             }
+        }
+
+        private static void KeepFieldsOfRetranslated(RetranslateRequest request, string key)
+        {
+            lock (lockObj)
+            {
+                if (!TranslationCache.TryGetValue(key, out var stored)) return;
+                var writing = LineWriter.Retranslated(key, request.Previous, stored.Value, Terms(), WriterWorld());
+                if (writing.Refused != null)
+                {
+                    // Not written: the line it was stays, and the answer is said (once per line and reason).
+                    if (DiagnosticOnce.First("Retranslate.refused", key + "\u0001" + writing.Refused))
+                        LogWarning($"[Retranslate] The new translation was NOT kept: {writing.RefusedWords}");
+                    var back = request.Previous.Clone();
+                    back.Index = stored.Index;
+                    TranslationCache[key] = back;
+                    ContentChanged();
+                }
+                else
+                {
+                    stored.Value = writing.Value;
+                    stored.Fields = writing.Fields;
+                    ContentChanged();
+                    foreach (var lost in writing.LinksLost)
+                        if (DiagnosticOnce.First("Retranslate.linkLost", key + "\u0001" + lost.To))
+                            LogInfo($"[Retranslate] The link to '{lost.To}' set by a person in '{(key.Length > 40 ? key.Substring(0, 40) + "…" : key)}' was not found again in the new words and is gone.");
+                }
+            }
+            LineChangedForLinks(key);
         }
 
         /// <summary>A line as it stands, copied whole; a line with no tag is machine output.</summary>

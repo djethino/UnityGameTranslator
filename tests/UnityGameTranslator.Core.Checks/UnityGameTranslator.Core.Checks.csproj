@@ -245,6 +245,7 @@
     <Compile Include="../../UnityGameTranslator.Core/Engine/LineSet.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/LineHashing.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/LinkIndex.cs" />
+    <Compile Include="../../UnityGameTranslator.Core/Engine/LineWriter.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/DisplayMatch*.cs" />
     <Compile Include="../../UnityGameTranslator.Core/TranslationMerger.cs" />
     <!--

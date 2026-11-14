@@ -131,6 +131,10 @@ namespace UnityGameTranslator.Core
         /// <summary>The file carried the game's lists (<c>_lists</c>): what stamps it as a file of the format 2 whatever its lines hold.</summary>
         public bool HoldsGameLists => _otherMetadata != null && _otherMetadata.ContainsKey("_lists");
 
+        /// <summary>Does the file's <c>_lists</c> hold a list of that name (<c>_lists.lists[name]</c>, spec/translation-file/schema.json)?</summary>
+        public bool HasList(string name)
+            => _otherMetadata != null && _otherMetadata["_lists"] is JObject lists && lists["lists"] is JObject named && named.ContainsKey(name);
+
         public void WriteOtherMetadataInto(JObject output)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));

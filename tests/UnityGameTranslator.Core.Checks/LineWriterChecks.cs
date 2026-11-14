@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UnityGameTranslator.Common;
+
+namespace UnityGameTranslator.Core.Checks
+{
+    /// <summary>
+    /// The two writers that used to lose a line's fields: a person's correction and a machine's retranslation. Sequences on a
+    /// small file — the rules themselves (editing, finding, what a writer owes) are the socle's and held there; what is held
+    /// HERE is that the mod calls them, keeps what they hand back, and refuses as they say.
+    /// </summary>
+    internal static class LineWriterChecks
+    {
+        private static TranslationEntry Line(string value, string tag, LineFields fields = null)
+            => new TranslationEntry { Value = value, Tag = tag, Fields = fields, Index = 1 };
+
+        private static LineFields Term(params string[] idAndText)
+        {
+            var forms = new List<KeyValuePair<string, string>>();
+            for (int i = 0; i < idAndText.Length; i += 2) forms.Add(new KeyValuePair<string, string>(idAndText[i], idAndText[i + 1]));
+            return new LineFields(true, forms, null, null, null, null, null);
+        }
+
+        private static LineFields Links(params LineLink[] links) => new LineFields(false, null, null, null, null, links, null);
+
+        private static LineLink Link(string by, string form, string was, string to = "Star Coin")
+            => new LineLink { To = to, Form = form, By = by, Was = was };
+
+        private static LineWorld World()
+        {
+            var lines = new Dictionary<string, TranslationEntry>
+            {
+                ["Star Coin"] = Line("Pièce d'étoile", "V", Term("f1", "pièces d'étoile")),
+                ["Not enough Star Coin!"] = Line("Pas assez de [!g*0] !", "A", Links(Link("A", "f1", "pièces d'étoile"))),
+                ["Collect the Star Coin."] = Line("Ramassez [!g*0].", "H", Links(Link("H", null, "la pièce d'étoile"))),
+                ["Play"] = Line("Jouer", "A"),
+            };
+            return new LineWorld { Lines = lines };
+        }
+
+        public static void Run(Action<bool, string, string> check)
+        {
+            WhenAPersonCorrects(check);
+            WhenAWordNoTermKnowsIsTyped(check);
+            WhenAFileIsOfTheFormat1(check);
+            WhenTheMachineRetranslates(check);
+            WhatTheMachineMayNotChange(check);
+            TheDoorsUseThem(check);
+        }
+
+        private static void WhenAPersonCorrects(Action<bool, string, string> check)
+        {
+            var world = World();
+            var sentence = world.Lines["Not enough Star Coin!"];
+            string shown = "Pas assez de pièces d'étoile !";
+
+            var same = LineWriter.Correct("Not enough Star Coin!", sentence, shown, "H", world);
+            check(!same.Changed && same.Refused == null, "a sentence saved as it was shown writes nothing", "typing nothing is not a change of the file");
+
+            var outside = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de pièces d'étoile, désolé !", "H", world);
+            check(outside.Changed && outside.Refused == null && outside.Value == "Pas assez de [!g*0], désolé !"
+                  && outside.Fields.Links.Count == 1 && outside.Fields.Links[0].To == "Star Coin" && outside.Fields.Links[0].By == "H"
+                  && outside.Fields.Links[0].Was == "pièces d'étoile",
+                "a correction outside the linked words keeps the link, now set by a person, and the marker where the words are",
+                "the fields used to be left on a line whose words had moved under them (or dropped by a rebuilt line)");
+
+            var known = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de pièce d'étoile !", "H", world);
+            check(known.Refused == null && known.Value == "Pas assez de [!g*0] !" && known.Fields.Links[0].To == "Star Coin"
+                  && known.Fields.Links[0].Form != "f1" && known.Fields.Links[0].Case == LinkReading.LowerFirst,
+                "the words retyped as another writing the term already has: the link follows it", "no question, no new form");
+
+            var erased = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas assez de  !", "H", world);
+            check(erased.Refused == null && erased.Value == "Pas assez de  !" && erased.Fields == null,
+                "the linked words erased: the link goes with them, and the line holds no field", "a marker with nothing behind it is what the writer's rule refuses");
+
+            var typed = LineWriter.Correct("Not enough Star Coin!", sentence, "Pas [!g*1] assez de pièces d'étoile !", "H", world);
+            check(typed.Refused == "text-has-link-marker", "a marker typed into the clear text is refused", "a person never writes one");
+
+            // The person edits the term itself: its words change, nothing else on the line.
+            var term = world.Lines["Star Coin"];
+            var termEdit = LineWriter.Correct("Star Coin", term, "Pièce stellaire", "H", world);
+            check(termEdit.Refused == null && termEdit.Value == "Pièce stellaire" && termEdit.Fields.Term
+                  && termEdit.Fields.Forms.Count == 1 && termEdit.Fields.Forms[0].Value == "pièces d'étoile",
+                "a term's words corrected keep its mark and its written forms", "the line used to be rebuilt as {v, t, i}");
+        }
+
+        private static void WhenAWordNoTermKnowsIsTyped(Action<bool, string, string> check)
+        {
+            var world = World();
+            var sentence = world.Lines["Not enough Star Coin!"];
+            string typedWords = "Pas assez de jetons !";
+
+            var asked = LineWriter.Correct("Not enough Star Coin!", sentence, typedWords, "H", world);
+            check(asked.Refused == LineWriter.NeedsAnswer && asked.Question.HasValue && asked.Question.Value.Entry == "Star Coin"
+                  && asked.Question.Value.Text == "jetons" && sentence.Value == "Pas assez de [!g*0] !",
+                "words that are no known writing of the term are a QUESTION, and nothing is written until it is answered",
+                "no panel asks it yet: the writer refuses rather than guess, and the line is untouched");
+
+            var forAll = LineWriter.Correct("Not enough Star Coin!", sentence, typedWords, "H", world, EditAnswer.AllTexts);
+            check(forAll.Refused == null && forAll.Value == "Pas assez de [!g*0] !" && forAll.Terms.Count == 1 && forAll.Terms[0].Key == "Star Coin"
+                  && forAll.Terms[0].Value.Forms.Any(f => f.Value == "jetons") && forAll.Terms[0].Value.Term
+                  && forAll.Fields.Links[0].Form == forAll.Terms[0].Value.Forms.First(f => f.Value == "jetons").Key,
+                "« All texts »: the words become a written form of the term, and the link points at it",
+                "the term's line grows — what reads it must be told (the caller does)");
+
+            var onlyHere = LineWriter.Correct("Not enough Star Coin!", sentence, typedWords, "H", world, EditAnswer.OnlyThisText);
+            check(onlyHere.Refused == null && onlyHere.Terms.Count == 0 && onlyHere.Fields.Links[0].Own == "jetons" && onlyHere.Fields.Links[0].To == "Star Coin",
+                "« Only this text »: the link keeps its term and gets a writing of its own, the term is not touched", "it never follows the term");
+        }
+
+        private static void WhenAFileIsOfTheFormat1(Action<bool, string, string> check)
+        {
+            var lines = new Dictionary<string, TranslationEntry> { ["Play"] = Line("Jouer", "A"), ["Note"] = Line("Voir [!g*0] (jeu)", "A") };
+            var world = new LineWorld { Lines = lines };
+            string typed = "Lancer [!g*0]";
+            var result = LineWriter.Correct("Play", lines["Play"], typed, "H", world);
+            check(result.Refused == null && ReferenceEquals(result.Value, typed) && result.Fields == null,
+                "a line of a file of the format 1 goes through as the very same string, a marker-like text included", "it is the game's text there");
+            var gameText = LineWriter.Correct("Note", lines["Note"], "Voir [!g*0] (jeu) encore", "H", world);
+            check(gameText.Refused == null && gameText.Value == "Voir [!g*0] (jeu) encore" && gameText.Fields == null,
+                "and so is a line whose words spell the marker, in a file with no field", "a marker alone makes no file of the format 2");
+            var again = LineWriter.Retranslated("Play", lines["Play"], "Jouer encore", TermIndex.Build(new KeyValuePair<string, TranslationLine>[0]), world);
+            check(again.Refused == null && again.Value == "Jouer encore" && again.Fields == null,
+                "a retranslation of such a line is the model's text, as it was", "no field, nothing to find");
+        }
+
+        private static TermIndex Terms(LineWorld world)
+            => TermIndex.Build(world.Lines.Select(kv => new KeyValuePair<string, TranslationLine>(kv.Key, kv.Value.ToLine())));
+
+        private static void WhenTheMachineRetranslates(Action<bool, string, string> check)
+        {
+            var world = World();
+            var index = Terms(world);
+            var sentence = world.Lines["Not enough Star Coin!"];
+            sentence.Tag = "A";
+
+            // The machine's own link, found again: once in the text.
+            var again = LineWriter.Retranslated("Not enough Star Coin!", sentence, "Il manque des pièces d'étoile !", index, world);
+            check(again.Refused == null && again.Value == "Il manque des [!g*0] !" && again.Fields.Links.Count == 1
+                  && again.Fields.Links[0].To == "Star Coin" && again.Fields.Links[0].Form == "f1" && again.Fields.Links[0].By == "A",
+                "a retranslation finds the link again where the term is written ONCE: the marker, the form, set by the machine",
+                "the line used to be rebuilt without its link when a retranslation was taken");
+
+            var none = LineWriter.Retranslated("Not enough Star Coin!", sentence, "Il manque de la monnaie !", index, world);
+            check(none.Refused == null && none.Value == "Il manque de la monnaie !" && none.Fields == null,
+                "the term not written in the new words: no link, and the words are the model's untouched", "a link is known, never guessed");
+
+            var twice = LineWriter.Retranslated("Not enough Star Coin!", sentence, "Pièce d'étoile et pièces d'étoile !", index, world);
+            check(twice.Fields == null || twice.Fields.Links == null, "the term written twice is no link", "which of the two is the link is not known");
+
+            // A person's link: kept when its exact words are found once, named when not.
+            var collect = world.Lines["Collect the Star Coin."];
+            var kept = LineWriter.Retranslated("Collect the Star Coin.", collect, "Prenez la pièce d'étoile.", index, world);
+            // (a line a person wrote is the machine's to change only where the socle allows: tag H is refused in the format 2)
+            check(kept.Refused == LineWrites.MachineChangedPersonLine, "the machine does not rewrite a line a person wrote", "the socle's rule, as it is for every writer");
+
+            collect.Tag = "A";
+            var keptLink = LineWriter.Retranslated("Collect the Star Coin.", collect, "Ramassez la pièce d'étoile.", index, world);
+            check(keptLink.Refused == null && keptLink.Value == "Ramassez [!g*0]." && keptLink.Fields.Links[0].By == "H" && keptLink.Fields.Links[0].Was == "la pièce d'étoile",
+                "a link a person set is kept when its exact words are found once", "the machine never replaces a person's decision");
+
+            var lost = LineWriter.Retranslated("Collect the Star Coin.", collect, "Prenez la monnaie.", index, world);
+            check(lost.Refused == null && lost.Value == "Prenez la monnaie." && lost.LinksLost.Count == 1 && lost.LinksLost[0].To == "Star Coin",
+                "a link a person set whose words are not found again is lost, and named", "said, never dropped in silence");
+        }
+
+        private static void WhatTheMachineMayNotChange(Action<bool, string, string> check)
+        {
+            var world = World();
+            var index = Terms(world);
+            var star = world.Lines["Star Coin"];
+            var term = LineWriter.Retranslated("Star Coin", star, "Pièce stellaire", index, world);
+            check(term.Refused == LineWrites.MachineChangedPersonLine,
+                "the machine does not retranslate a term a person validated (tag V)", "its words and forms are decided");
+
+            star.Tag = "A";
+            var machineTerm = LineWriter.Retranslated("Star Coin", star, "Pièce stellaire", index, world);
+            check(machineTerm.Refused == null && machineTerm.Fields.Term && machineTerm.Fields.Forms.Count == 1 && machineTerm.Value == "Pièce stellaire",
+                "a term of the machine's own is retranslated with its mark and its forms kept", "retranslating its words does not forget what it is");
+        }
+
+        private static void TheDoorsUseThem(Action<bool, string, string> check)
+        {
+            string core = FindCore();
+            if (core == null) { check(false, "the Core's source is found", "this check reads it"); return; }
+            string source = File.ReadAllText(Path.Combine(core, "TranslatorCore.cs")).Replace("\r\n", "\n");
+            check(Regex.IsMatch(source, @"LineWriter\.Correct\("),
+                "the in-game correction goes through LineWriter.Correct", "TranslatorCore is not linked here: its source is read");
+            check(Regex.IsMatch(source, @"LineWriter\.Retranslated\("),
+                "a retranslation taken goes through LineWriter.Retranslated", "the line it replaces held fields");
+            check(!Regex.IsMatch(source, @"existing\.Value = newValue;"),
+                "no door edits a line's words in place and leaves its fields behind", "that is how sixteen places lost them");
+        }
+
+        private static string FindCore()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null)
+            {
+                string candidate = Path.Combine(dir.FullName, "UnityGameTranslator.Core");
+                if (Directory.Exists(Path.Combine(candidate, "UI"))) return candidate;
+                dir = dir.Parent;
+            }
+            return null;
+        }
+    }
+}

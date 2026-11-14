@@ -88,6 +88,21 @@ namespace UnityGameTranslator.Core
         public LineFields WithUnlinked(IReadOnlyList<string> unlinked) =>
             new LineFields(Term, Forms, Use, Class, Oracle, Links, unlinked);
 
+        /// <summary>The same fields with one written form more (an id given once, never reused: the one holding it is replaced).</summary>
+        public LineFields WithForm(string id, string text)
+        {
+            var forms = new List<KeyValuePair<string, string>>();
+            bool replaced = false;
+            if (Forms != null)
+                foreach (var form in Forms)
+                {
+                    if (form.Key == id) { forms.Add(new KeyValuePair<string, string>(id, text)); replaced = true; }
+                    else forms.Add(form);
+                }
+            if (!replaced) forms.Add(new KeyValuePair<string, string>(id, text));
+            return new LineFields(Term, forms, Use, Class, Oracle, Links, Unlinked);
+        }
+
         /// <summary>The same fields without any link (the words they were written for are gone).</summary>
         public LineFields WithoutLinks() => WithLinks(null);
 

@@ -20,6 +20,7 @@ namespace UnityGameTranslator.Core.Checks
             Templates(check);
             WhatAnEntryGives(check);
             WhenTheFileIsWrong(check);
+            TheGameTokens(check);
             ByEvent(check);
             TheShowcase(check);
         }
@@ -127,6 +128,21 @@ namespace UnityGameTranslator.Core.Checks
             }));
             check(index.Problems.Count == 1 && index.Problems[0].Contains("tiers") && index.Problems[0].StartsWith("Template ", StringComparison.Ordinal),
                 "a template over a list the file does not hold is named: it matches nothing", "the writer's `slot-list-missing`, seen from the reader");
+        }
+
+        private static void TheGameTokens(Action<bool, string, string> check)
+        {
+            var (index, _) = Read(File2());
+            check(index.Tokens.Count == 0, "a file with no `tokens` has no game token", "absent = none known");
+            (index, _) = Read(File2(f => f["_lists"]["tokens"] = new JArray("#PlayerName#", "{p3}", "{p3}")));
+            check(index.Tokens.Count == 2 && index.Tokens[0] == "#PlayerName#" && index.Tokens[1] == "{p3}" && index.Problems.Count == 0,
+                "the game's tokens are read as the socle reads them, each once", "GameTokenList.Read");
+            (index, _) = Read(File2(f => f["_lists"]["tokens"] = new JArray("#A#", "", "x[!v*0]", 5, "{b}")));
+            check(index.Tokens.Count == 2 && index.Tokens[0] == "#A#" && index.Tokens[1] == "{b}" && index.Problems.Count == 3,
+                "a token that is empty, holds a marker or is no text is named and left out; the others are read", "never repaired, never dropped silently");
+            (index, _) = Read(File2(f => f["_lists"]["tokens"] = "#A#"));
+            check(index.Tokens.Count == 0 && index.Problems.Count == 1 && index.Problems[0].Contains("tokens"), "a `tokens` that is no array reads none, and says so", "the lists are still read");
+            check(index.Lists.Count == 2, "and the lists are read all the same", "one section, two readings");
         }
 
         private static void ByEvent(Action<bool, string, string> check)

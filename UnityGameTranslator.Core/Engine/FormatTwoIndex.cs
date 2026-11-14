@@ -44,6 +44,7 @@ namespace UnityGameTranslator.Core
         private readonly Dictionary<string, ClosedTemplate> _templateOf = new Dictionary<string, ClosedTemplate>(StringComparer.Ordinal);
         private readonly List<ClosedTemplate> _templates = new List<ClosedTemplate>();
         private readonly List<string> _problems = new List<string>();
+        private IReadOnlyList<string> _tokens = new string[0];
         private int _terms;
 
         public FormatTwoIndex(IDictionary<string, TranslationEntry> store, JToken listsSection = null)
@@ -55,6 +56,12 @@ namespace UnityGameTranslator.Core
         public IReadOnlyDictionary<string, GameList> Lists => _lists;
         public IReadOnlyList<ClosedTemplate> Templates => _templates;
         public IReadOnlyList<string> Problems => _problems;
+        /// <summary>
+        /// The game's own tokens (<c>_lists.tokens</c>: `#PlayerName#`, `{p3}`): literal texts its code replaces by a computed one before
+        /// showing a text, each once, as the socle reads them (<see cref="GameTokenList.Read"/>). A token that is empty, holds a carriage
+        /// return or a marker is named in <see cref="Problems"/> and left out. Never a pattern.
+        /// </summary>
+        public IReadOnlyList<string> Tokens => _tokens;
         /// <summary>How many lines carry the term mark.</summary>
         public int TermCount => _terms;
 
@@ -67,7 +74,7 @@ namespace UnityGameTranslator.Core
 
         public void Rebuild()
         {
-            _lists.Clear(); _templateOf.Clear(); _templates.Clear(); _problems.Clear(); _terms = 0;
+            _lists.Clear(); _templateOf.Clear(); _templates.Clear(); _problems.Clear(); _terms = 0; _tokens = new string[0];
             ReadLists(_listsSection);
             foreach (var line in _store)
             {
@@ -91,6 +98,7 @@ namespace UnityGameTranslator.Core
         private void ReadLists(JToken section)
         {
             if (section == null || section.Type == JTokenType.Null) return;
+            if (section is JObject withTokens) ReadTokens(withTokens["tokens"]);
             if (!(section is JObject holder) || !(holder["lists"] is JObject named))
             {
                 _problems.Add("_lists holds no `lists` object: no list is read.");
@@ -124,6 +132,26 @@ namespace UnityGameTranslator.Core
                 string join = list["join"] != null && list["join"].Type == JTokenType.String ? (string)list["join"] : null;
                 _lists[name] = new GameList { Name = name, Values = entries, Join = join };
             }
+        }
+
+        private void ReadTokens(JToken tokens)
+        {
+            if (tokens == null || tokens.Type == JTokenType.Null) return;
+            if (!(tokens is JArray array))
+            {
+                _problems.Add("_lists.tokens is not an array: no game token is read.");
+                return;
+            }
+            var texts = new List<string>(array.Count);
+            foreach (var token in array)
+            {
+                if (token.Type != JTokenType.String) { _problems.Add("A game token is not a text: it is left out."); continue; }
+                string text = (string)token;
+                var refusal = GameTokenList.Refusal(text);
+                if (refusal.HasValue) { _problems.Add(refusal.Value.Words + " It is left out."); continue; }
+                texts.Add(text);
+            }
+            _tokens = GameTokenList.Read(texts);
         }
 
         private bool EnterTemplate(string key)

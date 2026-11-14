@@ -171,12 +171,22 @@ namespace UnityGameTranslator.Core
         /// <summary>Whether the target language spaces what the source glues (+1), the reverse (-1), or neither (0) — measured on the file.</summary>
         private int Spacing()
         {
-            // …and one side spaces FAR less than the other: a language that glues its words. English to French has more
+            // The file says it: among its lines where ONE side holds a space and the other none, which side has it. And
+            // one side spaces FAR less than the other (a language that glues its words): English to French has more
             // entries spaced by their translation than the reverse, yet English spaces its words as much (a letter glued
-            // to a number is then the source's own). Nothing of a script is written here: the file says it.
-            return _toTarget > _toSource && _keysSpaced * 2 < _valuesSpaced ? 1
-                 : _toSource > _toTarget && _valuesSpaced * 2 < _keysSpaced ? -1 : 0;
+            // to a number is then the source's own). Nothing of a script is written here.
+            //
+            // 🔴 **It DECIDES only on evidence, and abstains (0 = leave the glue as the game wrote it) otherwise.** A file
+            // of three lines is not a language: a majority counts when it exceeds what chance would give by two standard
+            // deviations of a fair coin (a margin of 2·√n over the n lines that say anything) — the convention of a sign
+            // test, no constant of ours. 1 against 0, 4 against 0, 3 against 2 abstain; 9 against 0 decides.
+            if (Decisive(_toTarget, _toSource) && _keysSpaced * 2 < _valuesSpaced) return 1;
+            if (Decisive(_toSource, _toTarget) && _valuesSpaced * 2 < _keysSpaced) return -1;
+            return 0;
         }
+
+        private static bool Decisive(int majority, int minority)
+            => majority > minority && majority - minority > 2 * Math.Sqrt(majority + minority);
 
         private static bool SpacesWords(string s)
         {
@@ -230,6 +240,9 @@ namespace UnityGameTranslator.Core
         {
             pieceCount = 0;
             kept = new List<string>();
+            // ⚠ **An optimisation, not a rule**: where no piece may cross a line break, cutting line by line gives the very
+            // answer cutting the whole text would, only faster and kept per line. No case can tell the two apart; what holds
+            // it is the measure (DisplayMatchChecks.WhatItCosts: a text of 20 000 characters, a few ms, linear).
             if (normalizedText.IndexOf('\n') >= 0 && !APieceMayCrossALine(normalizedText))
                 return ComposeByLines(normalizedText, unknownWords, out pieceCount, out kept);
             string flat = Flatten(normalizedText, out var map);
@@ -398,9 +411,11 @@ namespace UnityGameTranslator.Core
                     }
                 }
                 if (!edge[i]) continue;
-                // Two pieces never touch: a piece starts at the line's start or after glue. Told here, inside the cut — told
-                // after it, the cut chose two known pieces (cheaper than one word kept) for a word, the assembly refused them
-                // touching, and the whole tooltip failed.
+                // 🔴 Two pieces NEVER touch: a piece starts at the line's start or after glue, so no cut can have a piece
+                // begin where content stands on both sides. This is the one place that says it — told after the cut instead,
+                // the cut chose two known pieces (cheaper than one word kept) for a word, the assembly refused them
+                // touching, and the whole tooltip failed. (A second check at assembly said the same thing again; it could
+                // never fire and is gone — the case `two-ideographic-pieces-touching` holds this one.)
                 if (i > 0 && IsWord(i - 1) && IsWord(i)) continue;
                 foreach (int len in lengths)
                 {
@@ -423,7 +438,6 @@ namespace UnityGameTranslator.Core
             spans.Reverse();
 
             var built = new StringBuilder();
-            bool previousPiece = false;
             bool afterPiece = false;   // the glue being written follows a piece: the next piece makes it a JOIN (Spacing)
             bool lastWasPiece = false;
             string glue = null;
@@ -447,9 +461,7 @@ namespace UnityGameTranslator.Core
 
             foreach (var (start, end, key) in spans)
             {
-                if (key == null) { glue = (glue ?? "") + normalizedText.Substring(map[start], map[end] - map[start]); previousPiece = false; continue; }
-                // two pieces touching (content against content: a piece ending on its own glue does not touch)
-                if (previousPiece && start > 0 && IsWord(start - 1) && IsWord(start)) return null;
+                if (key == null) { glue = (glue ?? "") + normalizedText.Substring(map[start], map[end] - map[start]); continue; }
                 pieceCount++;
                 Join(true);
                 afterPiece = true;
@@ -466,7 +478,6 @@ namespace UnityGameTranslator.Core
                     return at >= 0 && at < lineSlots.Count ? lineSlots[at] : m.Value;
                 });
                 Put(translation, true);
-                previousPiece = true;
             }
             Join(false);
             return built.ToString();

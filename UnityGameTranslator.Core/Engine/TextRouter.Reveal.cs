@@ -99,6 +99,14 @@ namespace UnityGameTranslator.Core
         private bool TypingABeginning(long compId, string text)
         {
             var state = PeekState(compId);
+            // ⚠ **`TypewritingGrew` is what keeps this guard off a LABEL.** Only growth proves a reveal: a short text
+            // written in one go (a button « Continue » when the file also holds « Continue the game ») is a text, and
+            // must be answered. NO CASE can turn this condition red — taken out, every case of routing/cases.json still
+            // passes (a text written whole never has the typewriter mode this reads) — so a person who finds it
+            // redundant will remove it. What holds it is the MEASURE on recorded traces: the guard must never fire on
+            // a text that does not extend the component's previous write. Re-run it after any change here:
+            //   dotnet run -- replay <trace> 0   (with a counter on this return; none fired on 6 traces, 2026-11-14,
+            //   analyse/smart-suivi-mod.md « Garde du texte en frappe »).
             if (state == null || state.Mode != TextMode.Typewriter || state.TypewritingQueued
                 || !state.TypewritingGrew || state.TypewritingText != text)
                 return false;

@@ -144,8 +144,6 @@ namespace UnityGameTranslator.Core.Checks
                 }
                 return sb.ToString();
             }
-            string known = Text(300, false), unknown = Text(300, true);
-
             double Time(string text, out long bytes, out bool answered)
             {
                 GC.Collect();
@@ -156,23 +154,33 @@ namespace UnityGameTranslator.Core.Checks
                 bytes = GC.GetAllocatedBytesForCurrentThread() - b0;
                 return w.Elapsed.TotalMilliseconds;
             }
-            double knownMs = Time(known, out long knownBytes, out bool knownAnswered);
-            // the same text asked again is a table read (the game rewrites a tooltip every frame)
-            double againMs = Time(known, out _, out _);
-            double unknownMs = Time(unknown, out long unknownBytes, out bool unknownAnswered);
+
+            // Three sizes, a text every piece of which is known and the same with ONE unknown word at its very END —
+            // the worst case for the cut, which has walked the whole text before it fails.
+            var report = new System.Text.StringBuilder();
+            bool allRight = true;
+            double worstMs = 0;
+            foreach (int chars in new[] { 200, 2000, 20000 })
+            {
+                int pieces = chars / 8;
+                string known = Text(pieces, false), unknownAtEnd = Text(pieces, false) + " | zzzunknown";
+                double knownMs = Time(known, out long knownBytes, out bool knownAnswered);
+                double againMs = Time(known, out _, out _);
+                double lateMs = Time(unknownAtEnd, out long lateBytes, out bool lateAnswered);
+                allRight &= knownAnswered && !lateAnswered;
+                worstMs = Math.Max(worstMs, Math.Max(knownMs, lateMs));
+                report.Append($"{known.Length} chars: known {knownMs:F1} ms / {knownBytes / 1024} KB, again {againMs:F3} ms, unknown at the end {lateMs:F1} ms / {lateBytes / 1024} KB; ");
+            }
 
             // a line added: its key enters the indexes and the kept cuts are forgotten
             store["w999999 w999998"] = Line("added");
-            long a1 = GC.GetAllocatedBytesForCurrentThread();
             var w2 = System.Diagnostics.Stopwatch.StartNew();
             display.Added("w999999 w999998");
             double addMs = w2.Elapsed.TotalMilliseconds;
 
-            check(knownAnswered && !unknownAnswered,
-                $"MEASURED on {lines} synthetic lines, a text of {known.Length} characters / 300 pieces: composed {knownMs:F1} ms and {knownBytes / 1024} KB allocated "
-                + $"(asked again {againMs:F3} ms); with one word nobody knows, refused in {unknownMs:F1} ms and {unknownBytes / 1024} KB; "
-                + $"the indexes of the whole file made once in {indexMs:F0} ms and {indexMb} MB allocated; one line added {addMs:F3} ms",
-                "Composed answers only when every piece is known; the cost is paid once per text met, then read from a table");
+            check(allRight,
+                $"MEASURED on {lines} synthetic lines: {report}the indexes of the whole file made once in {indexMs:F0} ms and {indexMb} MB allocated; one line added {addMs:F3} ms",
+                "Composed answers only when every piece is known; its cost grows with the text, once per text and per change of the file, then it is read from a table");
         }
 
         private static void TheDoorsTellTheIndex(Action<bool, string, string> check)

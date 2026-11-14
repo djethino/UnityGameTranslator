@@ -25,6 +25,7 @@ namespace UnityGameTranslator.Core.Checks
             TheDigitIsTheTablesNotTheRuntimes(check);
             TheScansAreTheOldPatterns(check);
             ATemplateAnswersWhereverItIsHeld(check);
+            TheIndexIsNotMadeAgainForEachLine(check);
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
             TheExpansionReadingIsTheEngines(check);
@@ -575,6 +576,7 @@ namespace UnityGameTranslator.Core.Checks
             var other = new DisplayMatch(otherStore);
             foreach (var key in keys.Where((k, n) => n % 2 == 1)) { otherStore[key] = entries[key]; other.Added(key); }
             int waiting = other.TemplatesWaiting;
+            Answers(other);            // texts are read, so the two costs are known: the list of 300 against a pass
             other.Settle();
             var settled = Answers(other);
 
@@ -587,6 +589,32 @@ namespace UnityGameTranslator.Core.Checks
             // the arrivals were really beside it
             var probe = new DisplayMatch(new Dictionary<string, TranslationEntry>(entries.Where(kv => !keys.Contains(kv.Key))));
             check(probe.TemplateCount == 0, "a file with no key holding a slot has no template", "the index is empty, not a table of every key");
+        }
+
+        // A model that answers a line in half a second empties the translation worker's queue after EVERY line: the automaton must
+        // not be made again each time for the one template that line brought (22 MB of garbage a line, to save what the list read in
+        // 20 ns). It is made again only when the waiting ones cost a text more than a pass does, by what was measured.
+        private static void TheIndexIsNotMadeAgainForEachLine(Action<bool, string, string> check)
+        {
+            var random = new Random(5);
+            var store = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 3000; i++) store["lead" + i + " [!v*0] tail" + i] = Line("t" + i);
+            store["word"] = Line("mot");
+            var display = new DisplayMatch(store);
+            int arrivals = 1000, answered = 0;
+            for (int n = 0; n < arrivals; n++)
+            {
+                string key = "late" + n + " [!v*0] end" + n;
+                store[key] = Line("l" + n);
+                display.Added(key);
+                // the lines the game shows meanwhile
+                for (int t = 0; t < 3; t++) display.ByToken("something else " + random.Next(100000) + " entirely");
+                if (display.ByToken("late" + n + " word end" + n) != null) answered++;
+                display.Settle();
+            }
+            check(answered > 900 && display.TemplateFolds >= 1 && display.TemplateFolds * 5 < arrivals,
+                $"{arrivals} templates arrived one by one, the queue emptied after each: the automaton was made again {display.TemplateFolds} times, not {arrivals} (and every one answered the moment it came: {answered})",
+                "made again only when the waiting list costs a text more than a pass, by the costs measured as they are used");
         }
 
         // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.

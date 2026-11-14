@@ -61,6 +61,11 @@ namespace UnityGameTranslator.Core
         private readonly ShapedMemo<string> _textOfMemo = new ShapedMemo<string>();
         private int _textDepth;
         private int _templateGeneration;   // moves when the templates are cleared: an automaton made meanwhile is the old file's
+        // What the two ways of finding the templates of a text have COST, measured as they are used (Stopwatch ticks): the
+        // automaton's pass over a text, and the look at one waiting anchor. Folding the waiting templates in is worth it only
+        // when reading them costs a text more than the pass does — a number the machine and the file give, not one set by hand.
+        private long _passTicks, _passTexts, _listTicks, _listAnchorsRead;
+        internal int TemplateFolds;        // how many times the automaton was made again after the file was entered (for the checks)
 
         private static readonly char[] MarkupSigns = { '<', '>', '\n' };   // what a value standing for a number never holds
 
@@ -102,6 +107,7 @@ namespace UnityGameTranslator.Core
             _anchors = anchors;
             _anchored = _templatesBySequence.Count;
             _arrivedTemplates.Clear();
+            _passTicks = _passTexts = _listTicks = _listAnchorsRead = 0;
         }
 
         /// <summary>
@@ -114,12 +120,21 @@ namespace UnityGameTranslator.Core
         /// otherwise) and put in its place under it, unless the file was entered again meanwhile; a template that arrived while it
         /// was being made stays in the list.
         /// </summary>
-        private void FoldTemplates()
+        private void FoldTemplates(bool onlyIfDearer = false)
         {
             List<Template> met; int generation;
             lock (_gate)
             {
                 if (_arrivedTemplates.Count == 0) return;
+                // asked by the worker at each emptied queue: with a model a half second a line, that is a line each time — made again
+                // for ONE template the list already read in 20 ns. Done only when the waiting ones cost a text more than a pass of
+                // the automaton does, by what was measured (no text read yet: nothing is lost by waiting).
+                if (onlyIfDearer)
+                {
+                    if (_passTexts == 0 || _listAnchorsRead == 0) return;
+                    double perPass = (double)_passTicks / _passTexts, perAnchor = (double)_listTicks / _listAnchorsRead;
+                    if (_arrivedTemplates.Count * perAnchor <= perPass) return;
+                }
                 met = new List<Template>(_templatesBySequence);
                 generation = _templateGeneration;
             }
@@ -132,14 +147,17 @@ namespace UnityGameTranslator.Core
                 _anchors = anchors;
                 _anchored = met.Count;
                 _arrivedTemplates.RemoveAll(t => t.Sequence < met.Count);
+                TemplateFolds++;
+                _passTicks = _passTexts = _listTicks = _listAnchorsRead = 0;   // the costs are those of the automaton just made
             }
         }
 
         /// <summary>
-        /// The translation worker has emptied its queue — a series of lines has arrived and nothing more is coming for now: the
-        /// templates among them are folded into the automaton (the work, not the clock, says when).
+        /// The translation worker has emptied its queue — the work is done, a moment to look: the templates that arrived are folded
+        /// into the automaton if, and only if, the list they wait in costs a text more to read than a pass of the automaton does
+        /// (the costs are measured as the two are used; see <see cref="FoldTemplates"/>). Below that they wait for a scene change.
         /// </summary>
-        public void Settle() => FoldTemplates();
+        public void Settle() => FoldTemplates(onlyIfDearer: true);
 
         // ── a key read as a template ─────────────────────────────────────────────────────────────
 
@@ -307,9 +325,16 @@ namespace UnityGameTranslator.Core
         {
             // the templates whose anchor the text holds: one pass for those the file entered, a look for the ones that came since
             var ids = new HashSet<int>();
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             _anchors.Candidates(text, ids);
-            foreach (var arrived in _arrivedTemplates)
-                if (text.IndexOf(arrived.Anchor, StringComparison.Ordinal) >= 0) ids.Add(arrived.Sequence);
+            long afterPass = System.Diagnostics.Stopwatch.GetTimestamp();
+            _passTicks += afterPass - start; _passTexts++;
+            if (_arrivedTemplates.Count > 0)
+            {
+                foreach (var arrived in _arrivedTemplates)
+                    if (text.IndexOf(arrived.Anchor, StringComparison.Ordinal) >= 0) ids.Add(arrived.Sequence);
+                _listTicks += System.Diagnostics.Stopwatch.GetTimestamp() - afterPass; _listAnchorsRead += _arrivedTemplates.Count;
+            }
             if (ids.Count == 0) return null;
             var ordered = new List<int>(ids);
             ordered.Sort();

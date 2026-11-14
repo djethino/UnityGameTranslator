@@ -20,6 +20,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatApplyWrites(check);
             WhatAFormNeededByASentenceDoes(check);
             WhatItCosts(check);
+            WhatTheFailuresTabSays(check);
         }
 
         private static TranslationEntry Line(string value, string tag, LineFields fields = null)
@@ -120,6 +121,13 @@ namespace UnityGameTranslator.Core.Checks
             check(nothing && first && second && again, "leaving a term with changes nobody applied is refused once, then goes through; an edit starts over; nothing changed is never refused",
                 EditorTermWords.Count(EditorTermWords.ChangesWaiting, 1));
 
+            // Apply (N) and what Apply writes never wait for the effect: a button pressed with « … » still on the lines writes what the window holds NOW
+            var pressed = Open("Star Coin", lines);
+            pressed.SetWord("Jeton");
+            pressed.SetForm("f2", "de la pièce !");
+            check(pressed.EffectPending && pressed.Count == 2 && pressed.Write().Value.Value == "Jeton" && pressed.CanApply,
+                "Apply (N) and its write are the window's own, current while the effect is still « … »", "TermEdit.Count / Write read the draft, not the effect");
+
             var fresh = Open("Star Coin", lines);
             fresh.SetWord("");
             check(fresh.WordProblems() == EditorTermWords.ProblemEmptyWord && !fresh.CanApply, "an empty word is refused under the word", EditorTermWords.ProblemEmptyWord);
@@ -210,6 +218,30 @@ namespace UnityGameTranslator.Core.Checks
             bad.Value = "Jeton [!g*0]";
             bad.Line.Value = bad.Value;
             check(LineWriter.Term(bad, new LineWorld { Lines = Coins() }).Refused != null, "a word that holds a term marker is refused by the file even when the window did not stop it", "LineWrites");
+        }
+
+        // The Failures tab keeps the sentences a MODEL was told; a person reads the site's, worked out again from what the file keeps.
+        private static void WhatTheFailuresTabSays(Action<bool, string, string> check)
+        {
+            string source = "Take [!v*0] and [!nl]now";
+            string answer = "Prends maintenant";
+            Placeholders.Accepts(Backends.Prepare(source).ToSend, answer, Placeholders.FrozenSequences(Backends.Prepare(source).ToSend), out var stored);
+            var attempt = new FailedAttempt { Value = answer, Errors = new List<string>(stored) };
+            attempt.Errors.Add("the server answered 500");
+            var kept = new List<string>(attempt.Errors);
+            var said = FailureWords.Lines(source, attempt);
+            string joined = string.Join(" | ", said);
+            check(said.Count == kept.Count && joined.Contains(PlaceholderFaultWords.Count.Replace("{token}", "[!v*0]").Replace("{found}", "0").Replace("{expected}", "1"))
+                  && !joined.Contains("the exact sequence") && !joined.Contains("appears 0 time(s) instead of 1 ") && !joined.Contains("does not exist in the source") && said[said.Count - 1] == "the server answered 500",
+                "a refused proposal says each placeholder fault in the site's sentence, and what is not one keeps its words", joined);
+            check(attempt.Errors.SequenceEqual(kept), "what the file keeps is never rewritten: the same stored sentences, so an older file reads the same", "translations.json.failures");
+            var empty = new FailedAttempt { Value = "", Errors = new List<string>(stored) };
+            check(FailureWords.Lines(source, empty).SequenceEqual(stored), "a proposal with no text keeps its stored words (an empty answer is every fault to a model, none to a person)", "Placeholders.EditFaults says nothing of an empty edit");
+            var foreign = new FailedAttempt { Value = answer, Errors = new List<string> { "character '[' appears 1 time(s) instead of 2" } };
+            check(FailureWords.Lines("Hello", foreign).SequenceEqual(foreign.Errors), "a sentence that is not exactly a placeholder fault is left as it was", "bracket count: for a model only");
+            string panel = System.IO.File.ReadAllText(FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Panels", "TranslationParametersPanel.cs")));
+            check(panel.Contains("FailureWords.Lines(") && !panel.Contains("string.Join(\"; \", attempt.Errors)"),
+                "the Failures tab reads the reasons through FailureWords, never the stored sentences straight", "TranslationParametersPanel.ShowAttempt");
         }
 
         private static void WhatItCosts(Action<bool, string, string> check)

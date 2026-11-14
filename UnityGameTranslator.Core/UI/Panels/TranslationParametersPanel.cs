@@ -937,7 +937,7 @@ namespace UnityGameTranslator.Core.UI.Panels
                 var attempt = _failure.Attempts[_attemptAt];
                 FillText(_attemptList, _attemptRows, Readable(attempt.Value));
                 // Brief, like the line under the field: a proposal's faults can run to sixty.
-                _failErrorsLabel.Show(EditChecks.Brief(string.Join("; ", attempt.Errors)));
+                _failErrorsLabel.Show(EditChecks.Brief(string.Join("; ", FailureWords.Lines(_failure.Source ?? _failure.Key, attempt))));
                 _attemptIndexLabel.Show($"{_attemptAt + 1}/{count}");
                 _prevAttemptBtn.Enabled = _attemptAt > 0;
                 _nextAttemptBtn.Enabled = _attemptAt < count - 1;

@@ -110,6 +110,12 @@ namespace UnityGameTranslator.Core
 
         public void SetWord(string text) { Draft = TermEdit.SetWord(Draft, text); _effect = null; _warned = false; }
 
+        /// <summary>
+        /// The AI proposed this word. It is the word of the window like a typed one — nothing is written until Apply — and it is remembered as
+        /// the proposal: a word still equal to it when written is the machine's, written <c>A</c> (<see cref="TermEdit.ProposeWord"/>).
+        /// </summary>
+        public void ProposeWord(string text) { Draft = TermEdit.ProposeWord(Draft, text); _effect = null; _warned = false; }
+
         public void SetForm(string id, string text) { Draft = TermEdit.SetForm(Draft, id, text); _effect = null; _warned = false; }
 
         public void AddForm() { Draft = TermEdit.AddForm(Draft); _effect = null; _warned = false; }

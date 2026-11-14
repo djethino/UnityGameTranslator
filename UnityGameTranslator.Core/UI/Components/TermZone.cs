@@ -35,7 +35,10 @@ namespace UnityGameTranslator.Core.UI.Components
         private Host _forms;
         private FieldHandle _word;
         private ButtonHandle _apply;
-        private LabelHandle _formsCaption, _gone, _wordProblems, _texts, _review, _problem, _waiting;
+        private LabelHandle _formsCaption, _gone, _wordProblems, _texts, _review, _problem, _waiting, _translateReason;
+        private ButtonHandle _translate;
+        // The key the AI was asked about from this zone and has not answered yet; what the last answer said when it was not a word to keep
+        private string _asked, _answerNote;
         private Host _hostOfZone;
         private Action _close;
         private Action<string> _applied;
@@ -68,6 +71,10 @@ namespace UnityGameTranslator.Core.UI.Components
             _review = _zone.Label("ReviewLine");
             _problem = _zone.Label("ZoneProblem");
             _waiting = _zone.Label("WaitingLine");
+            _translate = _zone.Button("TranslateBtn");
+            _translateReason = _zone.Label("TranslateReason");
+            // Every screen that can ask the AI hears every answer and keeps only the one it asked for (the event is static)
+            TranslatorCore.OnRetranslateFinished += (key, value, outcome) => TranslatorUIManager.RunOnMainThread(() => Answered(key, value, outcome));
             _word.Changed += text => { if (!_drawing && _term != null) { _term.SetWord(text); _waiting.Visible = false; Refresh(); } };
             parent.Visible = false;
         }
@@ -79,6 +86,7 @@ namespace UnityGameTranslator.Core.UI.Components
                 case "closeTerm": return () => _close?.Invoke();
                 case "addForm": return AddForm;
                 case "applyTerm": return Apply;
+                case "translateWord": return AskAi;
                 default: return null;
             }
         }
@@ -90,6 +98,7 @@ namespace UnityGameTranslator.Core.UI.Components
         {
             Open = key;
             _waiting.Visible = false;
+            _answerNote = null;
             _term = term;
             _gone.Visible = term == null;
             _zone.Say("zoneKey", key ?? string.Empty);
@@ -126,6 +135,47 @@ namespace UnityGameTranslator.Core.UI.Components
         }
 
         // ── What the person does ──────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Ask the AI for another word. The door is the one every <c>Retranslate (AI)</c> uses, with its guards, and it PROPOSES: nothing of the file is
+        /// touched, the answer comes to <see cref="Answered"/> and is the word of the window until Apply.
+        /// </summary>
+        private void AskAi()
+        {
+            if (_term == null || Open == null) return;
+            _answerNote = null;
+            if (!TranslatorCore.RemoveTranslationForRetranslate(Open, storeResult: false))
+            {
+                _answerNote = AiAsk.CouldNotAsk;
+                Refresh();
+                return;
+            }
+            _asked = Open;
+            Refresh();
+        }
+
+        /// <summary>An answer to a retranslation, on the main thread. Only the one this zone asked for, and only while that term is still shown.</summary>
+        private void Answered(string key, string value, RetranslateOutcome outcome)
+        {
+            if (_asked == null || !string.Equals(_asked, key, StringComparison.Ordinal)) return;
+            _asked = null;
+            if (_term == null || !string.Equals(Open, key, StringComparison.Ordinal))
+            {
+                TranslatorCore.LogInfo("[Retranslate] Answer arrived after its term was closed — proposal discarded");
+                return;
+            }
+            if (outcome == RetranslateOutcome.Replaced && value != null)
+            {
+                _answerNote = null;
+                _term.ProposeWord(value);
+                _drawing = true;
+                try { _word.Text = value; }
+                finally { _drawing = false; }
+                _waiting.Visible = false;
+            }
+            else _answerNote = outcome == RetranslateOutcome.Unchanged ? AiAsk.SameAgain : AiAsk.NothingCame;
+            Refresh();
+        }
 
         private void AddForm()
         {
@@ -210,6 +260,7 @@ namespace UnityGameTranslator.Core.UI.Components
         private void Refresh()
         {
             _problem.Visible = false;
+            UpdateTranslate();
             if (_term == null)
             {
                 _wordProblems.Visible = false; _texts.Visible = false; _review.Visible = false;
@@ -241,6 +292,22 @@ namespace UnityGameTranslator.Core.UI.Components
             int changes = _term.Count;
             _apply.Enabled = _term.CanApply;
             _apply.Label = changes > 0 ? $"Apply ({changes})" : "Apply";
+        }
+
+        /// <summary>
+        /// The button that asks the AI for the word: greyed WITH its reason when the door would refuse (the one decision, <see cref="AiAsk"/>),
+        /// greyed while an answer is on its way, and the line under it says what the last answer came to when it was not a word to keep.
+        /// </summary>
+        private void UpdateTranslate()
+        {
+            _translate.Visible = _term != null;
+            if (_term == null) { _translateReason.Visible = false; return; }
+            var why = TranslatorCore.WhyNotAsk(Open, isOwnUI: false, needsAnswer: true, explicitRequest: true);
+            bool pending = string.Equals(_asked, Open, StringComparison.Ordinal);
+            _translate.Enabled = why == AiRefusal.None && !pending;
+            string line = pending ? AiAsk.Asking : AiAsk.Say(why, TranslatorCore.LanguageConflict) ?? _answerNote;
+            _zone.Say("translateReason", line ?? string.Empty);
+            _translateReason.Visible = line != null;
         }
 
         /// <summary>

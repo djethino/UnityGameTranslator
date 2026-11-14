@@ -128,6 +128,29 @@ namespace UnityGameTranslator.Core.Checks
             check(pressed.EffectPending && pressed.Count == 2 && pressed.Write().Value.Value == "Jeton" && pressed.CanApply,
                 "Apply (N) and its write are the window's own, current while the effect is still « … »", "TermEdit.Count / Write read the draft, not the effect");
 
+            // the AI's word: a proposal is the window's word and nothing is written until Apply; kept as it came it is the machine's, retouched the person's
+            var ai = Open("Star Coin", lines);
+            ai.ProposeWord("Jeton d'etoile");
+            check(lines["Star Coin"].Value == "Pièce d'étoile" && ai.Count == 1 && ai.CanApply && ai.Write().Value.Tag == "A" && ai.Write().Value.ValueChanged,
+                "the AI's word is the window's word, the file is untouched, and kept as it came it is written A", "TermEdit.ProposeWord, LineEditing.TagOfWords");
+            ai.SetWord("Jeton d'etoile!");
+            bool retouched = ai.Write().Value.Tag == "H";
+            ai.SetWord("Jeton d'etoile");
+            check(retouched && ai.Write().Value.Tag == "A", "retouched it is the person's (H); typed back to the proposal it is the machine's again", "the tag follows the words");
+            var aiForm = Open("Star Coin", lines);
+            aiForm.SetForm("f2", "de la pièce d'étoile !");
+            check(aiForm.Write().Value.Tag == "V", "a form changed beside an unchanged word keeps the line's own tag", "TermWrite.Tag");
+
+            // the zone reaches the AI by the one door every Retranslate (AI) uses, and answers only for the term it asked about
+            string zoneFile = FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Components", "TermZone.cs"));
+            if (zoneFile != null)
+            {
+                string zone = System.IO.File.ReadAllText(zoneFile);
+                check(zone.Contains("RemoveTranslationForRetranslate(Open, storeResult: false)") && !zone.Contains("QueueForTranslation(") && !zone.Contains("TranslateWithAI(")
+                      && zone.Contains("WhyNotAsk(") && zone.Contains("string.Equals(_asked, key, StringComparison.Ordinal)") && zone.Contains("string.Equals(Open, key, StringComparison.Ordinal)"),
+                    "the term zone asks the AI through the one door, as a proposal, grey with its reason, and ignores an answer for another term or a closed zone", "TermZone.AskAi / Answered");
+            }
+
             var fresh = Open("Star Coin", lines);
             fresh.SetWord("");
             check(fresh.WordProblems() == EditorTermWords.ProblemEmptyWord && !fresh.CanApply, "an empty word is refused under the word", EditorTermWords.ProblemEmptyWord);

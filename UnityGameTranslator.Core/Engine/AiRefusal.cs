@@ -78,6 +78,18 @@ namespace UnityGameTranslator.Core
         /// <summary>What hovering a button that asks the AI says when it CAN be pressed (and what it says otherwise is <see cref="Say"/>).</summary>
         public const string AskedForAnother = "Ask the AI for another translation. It is kept only when you save";
 
+        /// <summary>Said while an answer is on its way.</summary>
+        public const string Asking = "Asking the AI for another translation...";
+
+        /// <summary>Said when the backend kept answering what the line already holds.</summary>
+        public const string SameAgain = "The AI gave the same translation again — nothing changed";
+
+        /// <summary>Said when nothing usable came back.</summary>
+        public const string NothingCame = "The AI could not translate this line";
+
+        /// <summary>Said when the door refused the request itself (the reason is in the log).</summary>
+        public const string CouldNotAsk = "Could not ask the AI — check the backend in Options";
+
         /// <summary>The refusals that depend on the mod's state, before the text is looked at (the door counts what it met only after these).</summary>
         public static bool IsStateRefusal(AiRefusal why)
             => why == AiRefusal.Off || why == AiRefusal.LanguageConflict || why == AiRefusal.Offline || why == AiRefusal.Empty;

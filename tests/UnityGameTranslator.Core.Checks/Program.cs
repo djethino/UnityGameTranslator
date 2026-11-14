@@ -280,6 +280,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("The first letter of a text, as a capital or a small letter", CaseFirstChecks.Run);
             Section("Is this character part of a word? Four readings, compared", WordCharacterChecks.Run);
             Section("The ways a game shows a line the file writes otherwise", DisplayMatchChecks.Run);
+            Section("A template found in a text without a pattern engine", TemplatePatternChecks.Run);
             Section("Failed lines (kept to be settled by hand)", FailureLedgerChecks.Run);
             Section("A server error blames the line, or the server", ServerErrorBlameChecks.Run);
             Section("Failed lines beside the file, across a launch", FailureStoreChecks.Run);

@@ -20,7 +20,7 @@ namespace UnityGameTranslator.Core
         // the translation's tags are replaced, one by one, by the tags SHOWN. Nothing is guessed: an entry whose
         // translation holds a tag its key did not (a tag the translator added) has no way to be mapped, and no answer.
 
-        private const string TagMark = "";   // a lifted tag, in a skeleton
+        private static readonly string TagMark = ((char)0xE001).ToString();   // a lifted tag, in a skeleton
 
         private static readonly Regex LiftedTag = new Regex(@"\[!t\*\d+\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 

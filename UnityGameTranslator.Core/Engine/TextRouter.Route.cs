@@ -261,7 +261,10 @@ namespace UnityGameTranslator.Core
                         }
                         missing = baseMissing || deltaMissing;
 
-                        textValue = lastTrans + translatedDelta;
+                        // joined as shown when the appended part was translated (DisplayMatch.JoinShown); a part left
+                        // in the source language keeps the source's glue
+                        textValue = translatedDelta != delta && !isOwnUI && _host.GameDisplay != null
+                            ? _host.GameDisplay.JoinShown(lastTrans, translatedDelta) : lastTrans + translatedDelta;
                         // What this assembled text was made from, so the next append can try the
                         // whole again — the parts' own translations just replaced the tracked pair.
                         if (whole != null) TrackTranslation(compId, whole, textValue);
@@ -397,7 +400,8 @@ namespace UnityGameTranslator.Core
                         : stepOfBeginning ? dCore
                         : KeepBreaks(dCore, TranslateUnit(dCore, comp, isOwnUI, skipQueueing: whole == null || revealing, out deltaMissing));
                     string translatedDelta = leadNL + transCore + trailNL;
-                    textValue = lastTranslatedTarget + translatedDelta;
+                    textValue = translatedDelta != delta && !isOwnUI && _host.GameDisplay != null
+                        ? _host.GameDisplay.JoinShown(lastTranslatedTarget, translatedDelta) : lastTranslatedTarget + translatedDelta;
                     // Our text before it was complete unless it was itself an assembly still waiting.
                     bool continued = state.Deltas != null && priorSource != null && string.Join("", state.Deltas) == priorSource;
                     missing = deltaMissing || (continued && state.AssemblyMissing);

@@ -76,6 +76,9 @@ namespace UnityGameTranslator.Core.Checks
             var store = new Dictionary<string, TranslationEntry> { ["Bedroom"] = Line("Bedroom") };
             var display = new DisplayMatch(store);
             check(display.ByCase("BEDROOM") == null, "a line equal to its own key is no translation to put in another case", "the file says « no change »");
+            var whole = new DisplayMatch(new Dictionary<string, TranslationEntry> { ["Strength"] = Line("Force"), ["Agility"] = Line("Agilité") });
+            check(whole.Composed("Strength", out _) == null && whole.Composed("Strength Agility", out int pieces) == "Force Agilité" && pieces == 2,
+                "a line that is ONE entry is the ladder's, not the composition's; two entries are two pieces", "the rung answers what no rung above knew");
             check(display.ByLineBreak("a\nb") == null && display.ByLineBreak("ab") == null,
                 "a text with no break, or with breaks nobody knows, answers nothing", "");
         }

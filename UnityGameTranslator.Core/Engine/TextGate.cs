@@ -36,7 +36,7 @@ namespace UnityGameTranslator.Core
     }
 
     /// <summary>Which rung of the ladder answered. <see cref="None"/> on a miss.</summary>
-    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup }
+    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Composed }
 
     /// <summary>
     /// The gate's answer, with the one thing every caller needs after a miss: the text in the
@@ -290,6 +290,20 @@ namespace UnityGameTranslator.Core
                 string byMarkup = DisplayMatch.WithControls(display.ByMarkup(bare), held);
                 if (byMarkup != null)
                     return GateLookup.Found(GateStage.Markup, Restore(byMarkup, extractedNumbers, extractedVars, variables), normalizedText);
+
+                // A line the game assembled from several texts the file holds: every piece known, the glue shown
+                // (DisplayMatch.Composed). The words a text holds that no entry knows are not answered here — that is
+                // what the router decides, past its guards, for a text it would send.
+                string composed = DisplayMatch.WithControls(display.Composed(bare, out _), held);
+                if (composed != null)
+                    return GateLookup.Found(GateStage.Composed, Restore(composed, extractedNumbers, extractedVars, variables), normalizedText);
+                // …or with its numbers as the game shows them, when the pieces are lines that take them as written
+                if (extractedNumbers != null && extractedNumbers.Count > 0)
+                {
+                    string composedShown = DisplayMatch.WithControls(display.Composed(RestoreNumbersFromPlaceholders(bare, extractedNumbers), out _), held);
+                    if (composedShown != null)
+                        return GateLookup.Found(GateStage.Composed, variables != null ? variables.Restore(composedShown, extractedVars) : composedShown, normalizedText);
+                }
             }
 
             return GateLookup.Missed(normalizedText);

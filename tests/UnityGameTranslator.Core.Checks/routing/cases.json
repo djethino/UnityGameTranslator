@@ -215,10 +215,10 @@
     },
     {
       "id": "reveal/a-known-sentence-paused-mid-reveal-is-not-sent",
-      "why": "a reveal by markup that starts hidden, then stops half-way for longer than the stabiliser's wait: the frame it holds is the known sentence, already shown uncovered — finalising it sends nothing",
+      "why": "a reveal by markup that starts hidden, then stops half-way for longer than the stabiliser's wait: the frame it holds is the known sentence, already shown uncovered — finalising it sends nothing. Since the composition rung: the first frame, the whole sentence under one transparent tag, is the known sentence under glue of tags, and is answered at once (a game may also fade a sentence in by its tag colour alone, never moving it)",
       "file": {"Stand back": "Reculez un peu, vite"},
       "steps": [
-        {"f": 1, "t": 0.0, "write": "<color=#00000000>Stand back</color>", "shows": "<color=#00000000>Stand back</color>"},
+        {"f": 1, "t": 0.0, "write": "<color=#00000000>Stand back</color>", "shows": "<color=#00000000>Reculez un peu, vite</color>"},
         {"f": 3, "t": 0.03, "write": "Sta<color=#00000000>nd back</color>", "shows": "Recule<color=#00000000>z un peu, vite</color>"},
         {"f": 80, "t": 1.2, "tick": true, "shows": "Recule<color=#00000000>z un peu, vite</color>"}
       ],
@@ -422,7 +422,7 @@
     },
     {
       "id": "readback/an-appended-paragraph-keeps-its-break",
-      "why": "a part opening with a Windows paragraph break ('\\r\\n\\r\\n'): found bare in the file, its translation must not glue the two paragraphs together, and gets back the space it ended with (issue #33: the edges are the game's layout); found with its break, it keeps its own",
+      "why": "a part opening with a Windows paragraph break ('\\r\\n\\r\\n'): found bare in the file, its translation must not glue the two paragraphs together, and gets back the space it ended with (issue #33: the edges are the game's layout); found with its break, it keeps its own. Since the composition rung: the page whole is made of known pieces, so it is answered whole, its breaks in the key shape (\\n), as the mod gives a line found by its normalised key; the paragraphs stay apart, which is what this case holds",
       "file": {
         " Page one. ": " Première page. ",
         "The story.": "L'histoire.",
@@ -430,8 +430,8 @@
       },
       "steps": [
         { "f": 1, "t": 0.0, "write": " Page one. ", "shows": " Première page. " },
-        { "f": 60, "t": 1.0, "append": "\r\n\r\nThe story. ", "shows": " Première page. \r\n\r\nL'histoire. " },
-        { "f": 120, "t": 2.0, "append": "\r\n\r\nNestled. ", "shows": " Première page. \r\n\r\nL'histoire. \n\nNichée. " }
+        { "f": 60, "t": 1.0, "append": "\r\n\r\nThe story. ", "shows": " Première page. \n\nL'histoire. " },
+        { "f": 120, "t": 2.0, "append": "\r\n\r\nNestled. ", "shows": " Première page. \n\nL'histoire. \n\nNichée. " }
       ],
       "queued": []
     },
@@ -1235,6 +1235,14 @@
     {"id": "markup/a-translation-holding-a-tag-its-key-did-not-has-no-place-for-the-shown-tags", "why": "the translator added a tag (`<i>!</i>`) the key never had: which shown tag it stands for is not known, so nothing is answered and the line is sent as any unknown line", "file": {"Open <b>door</b>": "Ouvrir <b>porte</b><i>!</i>"}, "steps": [{"f": 1, "t": 0.0, "write": "Open <color=#FF0000>door</color>", "shows": "Open <color=#FF0000>door</color>"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["Open <color=#FF0000>door</color>"]},
     {"id": "markup/a-line-with-another-number-of-tags-is-not-the-same-line", "why": "one tag shown where the key has two: the words may be the same but the markup is not a rewriting of the key's — nothing is answered", "file": {"Open <b>door</b>": "Ouvrir la <b>porte</b>"}, "steps": [{"f": 1, "t": 0.0, "write": "Open <color=#FF0000>door", "shows": "Open <color=#FF0000>door"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["Open <color=#FF0000>door"]},
     {"id": "markup/the-games-invisible-character-beside-a-tag-is-given-back-where-it-stood", "why": "a game writes `<T>tool shed</T>` as `<color=#18c6ff>tool shed\u001c</color>`, a control character beside the closing tag: it belongs to the markup, not to the words. Taken out to find the line, put back after the same tag so the game finds its character", "file": {"<T>tool shed</T>": "<T>remise</T>"}, "steps": [{"f": 1, "t": 0.0, "write": "<color=#18c6ff>tool shed\u001c</color>", "shows": "<color=#18c6ff>remise\u001c</color>"}], "queued": []},
-    {"id": "reveal/a-short-label-written-whole-over-a-sent-reveal-is-answered-though-it-begins-a-longer-text", "why": "a component that revealed a text and had it sent is given a SHORTER one in one write (a label replacing a sentence): that write proves no growth, so its text is a text whatever longer key of the file begins with the same words. Held as the beginning of one, a short label would stay in the source language", "file": {"Sun": "Soleil", "Sun Room": "Salle du Soleil"}, "steps": [{"f": 1, "t": 0.0, "write": "Hel"}, {"f": 2, "t": 0.05, "write": "Hell"}, {"f": 3, "t": 0.1, "write": "Hello"}, {"f": 40, "t": 0.9, "tick": true}, {"f": 50, "t": 1.0, "write": "Sun", "shows": "Soleil"}], "queued": ["Hello"]}
+    {"id": "reveal/a-short-label-written-whole-over-a-sent-reveal-is-answered-though-it-begins-a-longer-text", "why": "a component that revealed a text and had it sent is given a SHORTER one in one write (a label replacing a sentence): that write proves no growth, so its text is a text whatever longer key of the file begins with the same words. Held as the beginning of one, a short label would stay in the source language", "file": {"Sun": "Soleil", "Sun Room": "Salle du Soleil"}, "steps": [{"f": 1, "t": 0.0, "write": "Hel"}, {"f": 2, "t": 0.05, "write": "Hell"}, {"f": 3, "t": 0.1, "write": "Hello"}, {"f": 40, "t": 0.9, "tick": true}, {"f": 50, "t": 1.0, "write": "Sun", "shows": "Soleil"}], "queued": ["Hello"]},
+    {"id": "composed/a-tooltip-made-of-known-entries-is-composed-with-the-glue-shown", "why": "a tooltip the game assembles from entries the file holds, one per line, each with its number: no entry is the whole, every piece is known, the glue (sign, space, number slot) is the game's and stays", "file": {"Strength": "Force", "Agility": "Agilité"}, "steps": [{"f": 1, "t": 0.0, "write": "Strength +5\nAgility 3", "shows": "Force +5\nAgilité 3"}], "queued": []},
+    {"id": "composed/two-pieces-touching-with-no-glue-are-not-joined", "why": "`SwordFish` is two entries side by side: the order of words may change from one language to another, so which comes first in the target is not known — nothing is answered, the line goes to the model as any unknown line", "file": {"Sword": "Épée", "Fish": "Poisson"}, "steps": [{"f": 1, "t": 0.0, "write": "SwordFish", "shows": "SwordFish"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["SwordFish"]},
+    {"id": "composed/a-line-with-a-word-no-entry-knows-is-not-composed", "why": "only EVERY piece known makes an answer here: a word nobody knows is the model's (or, nothing translating, the router's joker), never silently left in the line", "file": {"Strength": "Force"}, "steps": [{"f": 1, "t": 0.0, "write": "Strength Luck", "shows": "Strength Luck"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["Strength Luck"]},
+    {"id": "composed/a-sign-inside-a-word-is-not-glue", "why": "`I'm` is one word: UAX #14 breaks around neither the apostrophe nor the letters, so `I` is not an entry found inside it — cut there, a line would come out « Je'm… »", "file": {"I": "Je", "m": "m"}, "steps": [{"f": 1, "t": 0.0, "write": "I'm", "shows": "I'm"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["I'm"]},
+    {"id": "composed/pieces-joined-by-tags-alone-keep-them-when-the-target-glues-as-the-source-does", "why": "two words with nothing but tags between them, in a file whose language does not space what the source glues: the glue is the game's own, unchanged", "file": {"Sword": "Épée", "Shield": "Bouclier"}, "steps": [{"f": 1, "t": 0.0, "write": "<b>Sword</b><i>Shield</i>", "shows": "<b>Épée</b><i>Bouclier</i>"}], "queued": []},
+    {"id": "composed/pieces-joined-by-tags-alone-get-the-space-the-target-language-writes", "why": "the source writes its words with nothing between them and the target spaces them, measured on the file itself (every entry has a space in its translation and none in its key): the join of two translated pieces gets the space, after the closing tags", "file": {"木剑": "Épée en bois", "铁盾": "Bouclier de fer", "金币": "Pièce d'or", "石头": "Pierre grise"}, "steps": [{"f": 1, "t": 0.0, "write": "<b>木剑</b><i>铁盾</i>", "shows": "<b>Épée en bois</b> <i>Bouclier de fer</i>"}], "queued": []},
+    {"id": "composed/two-ideographic-pieces-touching-are-not-joined", "why": "a script that writes no space has break opportunities between its letters, so two entries may sit side by side with a legal cut between them; their translations are still not joined — which comes first in the target language is not known", "file": {"木剑": "Épée", "铁盾": "Bouclier"}, "steps": [{"f": 1, "t": 0.0, "write": "木剑铁盾", "shows": "木剑铁盾"}, {"f": 30, "t": 0.6, "tick": true}], "queued": ["木剑铁盾"]},
+    {"id": "composed/a-piece-with-a-number-gets-the-number-of-its-place-in-the-line", "why": "each piece's own slot is `[!v*0]`; in the line they are the first and the second number, and the translation of each piece is given the number of its place", "file": {"Gold: [!v*0]": "Or : [!v*0]", "Silver: [!v*0]": "Argent : [!v*0]"}, "steps": [{"f": 1, "t": 0.0, "write": "Gold: 5 | Silver: 7", "shows": "Or : 5 | Argent : 7"}], "queued": []}
   ]
 }

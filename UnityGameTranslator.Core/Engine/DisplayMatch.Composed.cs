@@ -1,0 +1,574 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Core.TextShaping;
+
+namespace UnityGameTranslator.Core
+{
+    public sealed partial class DisplayMatch
+    {
+        // === Rung "composed" ================================================================================
+        //
+        // A line the game ASSEMBLES from several texts the file holds: a tooltip or a name glued from pieces,
+        // `+5⏎3⏎Cost: 2`. Cut into known pieces with glue between them — glue: neither letter, mark nor digit
+        // (Unicode categories, UnicodeInfo), a number slot or a tag — and never inside a word (UAX #14,
+        // LineBreaker): the translations are joined with the SHOWN glue, each piece's number slots renumbered to
+        // the line's.
+        //
+        // Two pieces touching with no glue (`AB` where `A` and `B` are entries) are NOT joined: the order of
+        // words may change from one language to another, and which piece comes first in the target is not known.
+        // That case is for the model, with the pieces as a glossary.
+        //
+        // 🔴 **Not a rung that decides** (see DisplayMatch): it answers only when EVERY piece is known. The words a
+        // text holds that no entry knows are not answered here (the `Keeping` rung, once the router has decided the
+        // text is the game's, settled, and would be sent).
+        //
+        // ⚠ **Left to its own tranche, said here so nothing is silently missing**: a key with several holes
+        // (`[!v*0] learned [!v*1]`) as a piece of a line, a piece with ONE number slot filled by a known word, a piece
+        // holding tags of its own inside (shown with the line's tags), and the date words (AM / PM) the game's runtime
+        // writes — the last asks the runtime's culture, which the mod does not (analyse/pieges-projet.md).
+
+        private const char Slot = (char)0xE000;                    // a number slot [!v*N], whatever its N
+        private const char TagGlue = (char)0xE001;                 // a tag, or a variable's slot: glue the line keeps
+        private const string VariablePrefix = "[!STR*";        // VariableManager.Prefix — that file is Unity-side, this one is pure
+
+        private static readonly Regex Number = new Regex(@"\[!v\*(\d+)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex NumberSlotAtEnd = new Regex(@"\[!v\*\d+\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex VariableSlotAtEnd = new Regex(@"\[!STR\*\d+\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex Wrapped = new Regex(@"^(?:<[^<>]+>)+([^<>]*?)(?:<[^<>]+>)+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex AnyTag = new Regex(@"<[^<>]*>", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex OpeningTags = new Regex(@"^((?:</[^<>]*>)*)(.*)$", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+        private static readonly char[] TagBreakers = { '<', '\n' };
+
+        // A letter stands for a variable's slot when the glue between two pieces is judged, as a digit stands for a number slot.
+        private const char ShownWord = 'A';
+
+        // The pieces: the line's flat text of an entry → its key, by the length of that flat text. Entered by key,
+        // and re-entered when the key's line changes (its translation decides whether it is a piece at all).
+        private readonly Dictionary<int, Dictionary<string, string>> _pieces = new Dictionary<int, Dictionary<string, string>>();
+        private readonly Dictionary<string, string> _pieceFlatOf = new Dictionary<string, string>(StringComparer.Ordinal);   // key → its flat text
+        private readonly HashSet<string> _wrapped = new HashSet<string>(StringComparer.Ordinal);                              // keys whose piece is their inside
+        private int[] _pieceLengths = new int[0];
+        private bool _pieceLengthsStale;
+
+        // Whether the target language spaces what the source glues, measured on the file — kept as a sum over the keys.
+        private readonly Dictionary<string, (int ToTarget, int ToSource, int KeysSpaced, int ValuesSpaced)> _spacingOf =
+            new Dictionary<string, (int, int, int, int)>(StringComparer.Ordinal);
+        private int _toTarget, _toSource, _keysSpaced, _valuesSpaced;
+
+        // Cuts already made: the same tooltip is rewritten every frame. Forgotten with every change of the file.
+        private readonly Dictionary<string, (string Value, int Count)> _composedMemo = new Dictionary<string, (string Value, int Count)>(StringComparer.Ordinal);
+        private readonly Dictionary<string, (string Value, int Count, List<string> Kept)> _lineMemo = new Dictionary<string, (string Value, int Count, List<string> Kept)>(StringComparer.Ordinal);
+
+        // Where a piece holding a line break may cross from one line of a text into the next (see CrossReason).
+        private Dictionary<string, HashSet<string>> _crossEnds;
+        private int[] _crossEndLengths;
+        private List<(string Holds, string Next)> _crossHolds;
+        private HashSet<string> _crossNext;
+        private int[] _crossNextLengths;
+        private bool _anyMayCross;
+        private bool _crossStale = true;
+
+        private void ClearComposed()
+        {
+            _pieces.Clear(); _pieceFlatOf.Clear(); _wrapped.Clear();
+            _pieceLengths = new int[0]; _pieceLengthsStale = false;
+            _spacingOf.Clear(); _toTarget = _toSource = _keysSpaced = _valuesSpaced = 0;
+            ForgetCuts();
+            _crossStale = true;
+        }
+
+        private void ForgetCuts() { _composedMemo.Clear(); _lineMemo.Clear(); }
+
+        private void EnterComposed(string key)
+        {
+            ForgetCuts();
+            _crossStale = true;
+            LeavePiece(key);
+            LeaveSpacing(key);
+            if (!_store.TryGetValue(key, out var entry) || !Usable(entry)) return;
+
+            // The language's spacing, measured on what the file holds: lines where ONE side holds a space and the other none.
+            {
+                bool inKey = key.IndexOf(' ') >= 0, inValue = entry.ShownOrValue.IndexOf(' ') >= 0;
+                int a = !inKey && inValue ? 1 : 0, b = inKey && !inValue ? 1 : 0;
+                int ks = SpacesWords(key) ? 1 : 0, vs = SpacesWords(entry.ShownOrValue) ? 1 : 0;
+                _spacingOf[key] = (a, b, ks, vs);
+                _toTarget += a; _toSource += b; _keysSpaced += ks; _valuesSpaced += vs;
+            }
+
+            // A piece is an entry with a letter and no tag of its own (its tags are the line's glue) — or the inside of an
+            // entry wrapped whole in tags, its translation wrapped the same way: `<size=[!v*0]>道路 [!v*1]级</size>` gives
+            // `道路 [!v*1]级`, which a building's tooltip shows inside its own tags.
+            bool tagged = key.IndexOf('<') >= 0 && Markup.Extract(key, out var tags) != null && tags.Count > 0;
+            string pieceText = !tagged ? key : Inside(key);
+            if (pieceText == null) return;   // an entry holding tags of its own inside: its tranche
+            string value = entry.ShownOrValue;
+            if (tagged && Inside(value) == null) return;
+            string flat = Flatten(pieceText, out _);
+            if (!HasContent(flat)) return;
+
+            // A piece carrying the game's glue at an edge keeps it only when its translation keeps glue there too:
+            // `武器/` « Armes » lost the slash, `解锁需要:` « Déverrouillage requis : » kept its colon — the first is no piece.
+            bool EdgeGlue(string f, int at) => f[at] != Slot && !IsContent(f, at);
+            string flatValue = Flatten(tagged ? Inside(value) ?? value : value, out _);
+            if (flatValue.Length == 0
+                || EdgeGlue(flat, 0) && !EdgeGlue(flatValue, 0)
+                || EdgeGlue(flat, flat.Length - 1) && !EdgeGlue(flatValue, flatValue.Length - 1)) return;
+
+            if (!_pieces.TryGetValue(flat.Length, out var byText)) { _pieces[flat.Length] = byText = new Dictionary<string, string>(StringComparer.Ordinal); _pieceLengthsStale = true; }
+            if (byText.ContainsKey(flat)) return;   // the first entry holding these words keeps them
+            byText[flat] = key;
+            _pieceFlatOf[key] = flat;
+            if (tagged) _wrapped.Add(key);
+        }
+
+        private void LeavePiece(string key)
+        {
+            if (!_pieceFlatOf.TryGetValue(key, out var flat)) return;
+            _pieceFlatOf.Remove(key);
+            _wrapped.Remove(key);
+            if (_pieces.TryGetValue(flat.Length, out var byText) && byText.TryGetValue(flat, out var holder) && holder == key)
+            {
+                byText.Remove(flat);
+                if (byText.Count == 0) { _pieces.Remove(flat.Length); _pieceLengthsStale = true; }
+            }
+        }
+
+        private void LeaveSpacing(string key)
+        {
+            if (!_spacingOf.TryGetValue(key, out var was)) return;
+            _spacingOf.Remove(key);
+            _toTarget -= was.ToTarget; _toSource -= was.ToSource; _keysSpaced -= was.KeysSpaced; _valuesSpaced -= was.ValuesSpaced;
+        }
+
+        private int[] PieceLengths()
+        {
+            if (_pieceLengthsStale)
+            {
+                _pieceLengths = _pieces.Keys.OrderBy(l => l).ToArray();
+                _pieceLengthsStale = false;
+            }
+            return _pieceLengths;
+        }
+
+        /// <summary>The inside of a text wrapped whole in tags, with no tag in it; null otherwise.</summary>
+        private static string Inside(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            var m = Wrapped.Match(text);
+            return m.Success && m.Groups[1].Length > 0 ? m.Groups[1].Value : null;
+        }
+
+        /// <summary>A piece's text and translation: the entry's own, or the inside of both when it is wrapped.</summary>
+        private (string Key, string Value) PieceOf(string key)
+            => _wrapped.Contains(key) ? (Inside(key), Inside(_store[key].ShownOrValue)) : (key, _store[key].ShownOrValue);
+
+        /// <summary>Whether the target language spaces what the source glues (+1), the reverse (-1), or neither (0) — measured on the file.</summary>
+        private int Spacing()
+        {
+            // …and one side spaces FAR less than the other: a language that glues its words. English to French has more
+            // entries spaced by their translation than the reverse, yet English spaces its words as much (a letter glued
+            // to a number is then the source's own). Nothing of a script is written here: the file says it.
+            return _toTarget > _toSource && _keysSpaced * 2 < _valuesSpaced ? 1
+                 : _toSource > _toTarget && _valuesSpaced * 2 < _keysSpaced ? -1 : 0;
+        }
+
+        private static bool SpacesWords(string s)
+        {
+            for (int i = 1; i + 1 < s.Length; i++)
+                if (s[i] == ' ' && TextNormalization.IsWordCharacter(s[i - 1]) && TextNormalization.IsWordCharacter(s[i + 1])) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Rung "composed": the line cut into known pieces with glue between each, their translations joined with the
+        /// shown glue; null when it cannot be cut so, or when two pieces touch with no glue.
+        /// </summary>
+        public string Composed(string normalizedText, out int pieceCount)
+        {
+            pieceCount = 0;
+            if (string.IsNullOrEmpty(normalizedText)) return null;
+            lock (_gate)
+            {
+                if (_composedMemo.TryGetValue(normalizedText, out var known)) { pieceCount = known.Count; return known.Value; }
+                string value = Compose(normalizedText, false, out pieceCount, out _);
+                _composedMemo[normalizedText] = (value, pieceCount);
+                return value;
+            }
+        }
+
+        /// <summary>
+        /// Two texts joined as shown: a space where the shown characters each side are a word or a number and the
+        /// language spaces what the source glues. The same rule as between two pieces.
+        /// </summary>
+        public string JoinShown(string left, string right)
+        {
+            if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right)) return left + right;
+            lock (_gate)
+            {
+                if (Spacing() <= 0) return left + right;
+                if (LastShown(left) is char l && FirstShown(right) is char f && NeedsSpace(l, f)) return left + " " + right;
+                return left + right;
+            }
+        }
+
+        private static bool WordOrDigit(char c)
+            => TextNormalization.IsWordCategory(UnicodeInfo.CategoryOf(c)) || UnicodeInfo.CategoryOf(c) == UnicodeCategory.DecimalDigitNumber;
+        private static bool IsDigit(char c) => UnicodeInfo.CategoryOf(c) == UnicodeCategory.DecimalDigitNumber;
+        private static bool NeedsSpace(char left, char right) => WordOrDigit(left) && WordOrDigit(right) && !(IsDigit(left) && IsDigit(right));
+
+        // ── the cut ────────────────────────────────────────────────────────────────────────────────────
+
+        /// <param name="asLine">The text is a line of a larger one (ComposeByLines): a line that is one entry whole is a
+        /// piece of it, not a text the ladder answers.</param>
+        private string Compose(string normalizedText, bool unknownWords, out int pieceCount, out List<string> kept, bool asLine = false)
+        {
+            pieceCount = 0;
+            kept = new List<string>();
+            if (normalizedText.IndexOf('\n') >= 0 && !APieceMayCrossALine(normalizedText))
+                return ComposeByLines(normalizedText, unknownWords, out pieceCount, out kept);
+            string flat = Flatten(normalizedText, out var map);
+            int n = flat.Length;
+            if (n == 0) return null;
+            var edge = new bool[n + 1];
+            edge[0] = edge[n] = true;
+            var opportunity = new bool[n + 1];
+            foreach (var o in LineBreaker.Opportunities(flat)) { edge[o.Key] = true; opportunity[o.Key] = true; }
+            // ONE sign between two letters with no line-break opportunity on either side is inside the word: `I'm`, `l'étais`
+            // (UAX #14 breaks around neither apostrophe). As glue, the cut took `I` for a word of the file. A slash or a
+            // hyphen allows a break after it: still glue. Never a sign that opens or closes (Unicode Ps / Pe): UAX #14 breaks
+            // around `[` in `Bob[Thought]` no more than around an apostrophe.
+            var inWord = new bool[n];
+            for (int q = 1; q + 1 < n; q++)
+                if (!IsContent(flat, q) && flat[q] != Slot && IsContent(flat, q - 1) && IsContent(flat, q + 1) && !opportunity[q] && !opportunity[q + 1]
+                    && UnicodeInfo.CategoryOf(flat[q]) != UnicodeCategory.OpenPunctuation && UnicodeInfo.CategoryOf(flat[q]) != UnicodeCategory.ClosePunctuation
+                    && HasLetter(flat.Substring(q - 1, 1)) && HasLetter(flat.Substring(q + 1, 1)))
+                    inWord[q] = true;
+            for (int p = 1; p < n; p++) if (!Content(flat, inWord, p - 1) || !Content(flat, inWord, p)) edge[p] = true;
+            return Cut(normalizedText, flat, map, edge, inWord, unknownWords, out pieceCount, out kept, asLine);
+        }
+
+        // A text of several lines no piece can cross: its cut is the cut of each line, the line break being glue — a cut
+        // never spans glue but with a piece, and the cost of an unknown word outweighs every piece of its own line as of the
+        // whole text. Each line is cut once and kept: a game's log rewritten whole at each line it gains — a hundred lines,
+        // ten thousand characters — was cut whole at every write.
+        private string ComposeByLines(string normalizedText, bool unknownWords, out int pieceCount, out List<string> kept)
+        {
+            pieceCount = 0;
+            kept = new List<string>();
+            var parts = new List<string>();
+            foreach (string line in normalizedText.Split('\n'))
+            {
+                // a line with nothing to cut (empty, or tags alone) is glue, shown as it is
+                if (!HasContent(Flatten(line, out _))) { parts.Add(line); continue; }
+                string memoKey = (unknownWords ? "1" : "0") + line;
+                if (!_lineMemo.TryGetValue(memoKey, out var known))
+                {
+                    string value = Compose(line, unknownWords, out int count, out var lineKept, asLine: true);
+                    _lineMemo[memoKey] = known = (value, count, lineKept);
+                }
+                if (known.Value == null) { pieceCount = 0; kept = new List<string>(); return null; }
+                parts.Add(known.Value);
+                pieceCount += known.Count;
+                kept.AddRange(known.Kept);
+            }
+            return string.Join("\n", parts);
+        }
+
+        /// <summary>Content of the line as the cut reads it: a letter or a digit, or a sign inside a word (Compose).</summary>
+        private static bool Content(string flat, bool[] inWord, int p) => IsContent(flat, p) || inWord[p];
+
+        private void EnsureCross()
+        {
+            if (!_crossStale) return;
+            var crossEnds = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);   // the line's end → what the next opens with
+            var crossHolds = new List<(string Holds, string Next)>();
+            var crossNext = new HashSet<string>(StringComparer.Ordinal);                       // a one-slot piece's slot alone on its first line
+            bool anyMayCross = false;
+            void Ends(string end, string next)
+            {
+                if (!crossEnds.TryGetValue(end, out var nexts)) crossEnds[end] = nexts = new HashSet<string>(StringComparer.Ordinal);
+                nexts.Add(next);
+            }
+            foreach (var byLength in _pieces.Values)
+                foreach (string f in byLength.Keys)
+                {
+                    int br = f.IndexOf('\n');
+                    if (br < 0) continue;
+                    string seg = f.Substring(0, br);
+                    // the piece's second line up to its first slot: what the next line of the text must open with
+                    int nextBreak = f.IndexOf('\n', br + 1);
+                    string next = nextBreak < 0 ? f.Substring(br + 1) : f.Substring(br + 1, nextBreak - br - 1);
+                    int nextSlot = next.IndexOf(Slot);
+                    if (nextSlot >= 0) next = next.Substring(0, nextSlot);
+                    Ends(seg, next);
+                    int slotAt = f.IndexOf(Slot);
+                    if (slotAt < 0 || slotAt >= br || f.IndexOf(Slot, slotAt + 1) >= 0) continue;
+                    string tail = seg.Substring(slotAt + 1), head = seg.Substring(0, slotAt);
+                    if (tail.Length > 0) Ends(tail, next);
+                    else if (head.Length > 0) crossHolds.Add((head, next));
+                    else if (next.Length > 0) crossNext.Add(next);
+                    else anyMayCross = true;
+                }
+            _crossEnds = crossEnds; _crossEndLengths = crossEnds.Keys.Select(h => h.Length).Distinct().OrderBy(l => l).ToArray();
+            _crossHolds = crossHolds; _anyMayCross = anyMayCross;
+            _crossNext = crossNext; _crossNextLengths = crossNext.Select(h => h.Length).Distinct().OrderBy(l => l).ToArray();
+            _crossStale = false;
+        }
+
+        private bool APieceMayCrossALine(string text) => CrossReason(text) != null;
+
+        /// <summary>Why a text of several lines is cut whole; null when it is cut line by line.</summary>
+        private string CrossReason(string text)
+        {
+            EnsureCross();
+            if (_anyMayCross) return "a one-slot piece is its slot alone, then a line break";
+            var lines = text.Split('\n');
+            bool Opens(string nextFlat, string start) => start.Length == 0 || nextFlat.StartsWith(start, StringComparison.Ordinal);
+            for (int l = 0; l + 1 < lines.Length; l++)
+            {
+                string flat = Flatten(lines[l], out _), nextFlat = Flatten(lines[l + 1], out _);
+                foreach (int len in _crossEndLengths)
+                {
+                    if (len > flat.Length) break;
+                    if (_crossEnds.TryGetValue(flat.Substring(flat.Length - len), out var nexts) && nexts.Any(x => Opens(nextFlat, x)))
+                        return $"line {l} ends as a piece's first line does, and the next opens as its second";
+                }
+                foreach (var (holds, next) in _crossHolds)
+                    if (flat.IndexOf(holds, StringComparison.Ordinal) >= 0 && Opens(nextFlat, next)) return $"line {l} holds a one-slot piece's start";
+                foreach (int len in _crossNextLengths)
+                {
+                    if (len > nextFlat.Length) break;
+                    if (_crossNext.Contains(nextFlat.Substring(0, len))) return $"line {l + 1} opens as a one-slot piece's second line";
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The line cut into known pieces with glue between them; with <paramref name="unknownWords"/>, a whole word no
+        /// entry knows may stand as it is shown, at a cost above any number of pieces — the cut that leaves the fewest
+        /// unknown words wins, and a known piece is never set aside. Null when no cut covers it.
+        /// </summary>
+        private string Cut(string normalizedText, string flat, int[] map, bool[] edge, bool[] inWord, bool unknownWords, out int pieceCount, out List<string> kept, bool asLine = false)
+        {
+            pieceCount = 0;
+            kept = new List<string>();
+            bool IsWord(int p) => Content(flat, inWord, p);
+            int n = flat.Length;
+            int unknownCost = n + 1;
+            var unknown = new bool[n + 1];   // the span ending here is a word kept as shown
+            bool Glue(int p) => !IsWord(p);
+            var best = new int[n + 1];
+            var from = new int[n + 1];
+            var piece = new string[n + 1];
+            for (int i = 1; i <= n; i++) best[i] = int.MaxValue;
+            var lengths = PieceLengths();
+
+            for (int i = 0; i < n; i++)
+            {
+                if (best[i] == int.MaxValue) continue;
+                if (Glue(i) && best[i] < best[i + 1]) { best[i + 1] = best[i]; from[i + 1] = i; piece[i + 1] = null; unknown[i + 1] = false; }
+                // a whole word (a run of content between two glues) no piece covers: kept as shown
+                if (unknownWords && IsWord(i) && (i == 0 || Glue(i - 1)))
+                {
+                    int e = i;
+                    while (e < n && IsWord(e)) e++;
+                    if (best[i] + unknownCost < best[e]) { best[e] = best[i] + unknownCost; from[e] = i; piece[e] = null; unknown[e] = true; }
+                    // …or a RUN of words joined by spaces only, kept whole, at one unknown word plus one per word: the known
+                    // little words of a sentence nobody knows are not translated inside it. Two unknown words around known
+                    // ones cost more apart than together; one unknown word beside a known one costs less apart. A language
+                    // that does not space its words is not touched.
+                    int words = 1;
+                    for (int g = e; g < n && flat[g] == ' ';)
+                    {
+                        int next = g;
+                        while (next < n && flat[next] == ' ') next++;
+                        if (next >= n || !IsWord(next)) break;
+                        int end = next;
+                        while (end < n && IsWord(end)) end++;
+                        words++;
+                        if (best[i] + unknownCost + words < best[end]) { best[end] = best[i] + unknownCost + words; from[end] = i; piece[end] = null; unknown[end] = true; }
+                        g = end;
+                    }
+                }
+                if (!edge[i]) continue;
+                // Two pieces never touch: a piece starts at the line's start or after glue. Told here, inside the cut — told
+                // after it, the cut chose two known pieces (cheaper than one word kept) for a word, the assembly refused them
+                // touching, and the whole tooltip failed.
+                if (i > 0 && IsWord(i - 1) && IsWord(i)) continue;
+                foreach (int len in lengths)
+                {
+                    if (i + len > n) break;
+                    if (!edge[i + len] || best[i] + 1 >= best[i + len]) continue;
+                    if (_pieces[len].TryGetValue(flat.Substring(i, len), out var key))
+                    { best[i + len] = best[i] + 1; from[i + len] = i; piece[i + len] = key; unknown[i + len] = false; }
+                }
+            }
+            if (best[n] == int.MaxValue || best[n] == 0) return null;
+            if (!asLine && best[n] == 1 && piece[n] != null && from[n] == 0) return null;   // the whole line is one entry: the ladder above had it
+
+            // the cut, left to right
+            var spans = new List<(int Start, int End, string Key)>();
+            for (int at = n; at > 0; at = from[at])
+            {
+                spans.Add((from[at], at, piece[at]));
+                if (unknown[at]) kept.Add(normalizedText.Substring(map[from[at]], map[at] - map[from[at]]));
+            }
+            spans.Reverse();
+
+            var built = new StringBuilder();
+            bool previousPiece = false;
+            bool afterPiece = false;   // the glue being written follows a piece: the next piece makes it a JOIN (Spacing)
+            bool lastWasPiece = false;
+            string glue = null;
+            int spacing = Spacing();
+
+            // Each boundary of a translated piece judged on what is SHOWN: a word or a number glued to a piece where the
+            // source glues them, in a language that spaces what the source glues.
+            void Put(string text, bool isPiece)
+            {
+                if ((isPiece || lastWasPiece) && spacing > 0 && LastShown(built.ToString()) is char l && FirstShown(text) is char f && NeedsSpace(l, f))
+                    built.Append(' ');
+                built.Append(text);
+                lastWasPiece = isPiece;
+            }
+            void Join(bool beforePiece)
+            {
+                if (glue == null) return;
+                Put(afterPiece && beforePiece ? Joined(glue, spacing) : glue, false);
+                glue = null;
+            }
+
+            foreach (var (start, end, key) in spans)
+            {
+                if (key == null) { glue = (glue ?? "") + normalizedText.Substring(map[start], map[end] - map[start]); previousPiece = false; continue; }
+                // two pieces touching (content against content: a piece ending on its own glue does not touch)
+                if (previousPiece && start > 0 && IsWord(start - 1) && IsWord(start)) return null;
+                pieceCount++;
+                Join(true);
+                afterPiece = true;
+                // the piece's own slots, in the order its text holds them, become the line's slots of that span, in order
+                // (a wrapped piece's inside may start at `[!v*1]`: its slots are told by their order, not their number)
+                var (pieceKey, pieceValue) = PieceOf(key);
+                var order = new List<int>();
+                foreach (Match m in Number.Matches(pieceKey)) order.Add(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+                var lineSlots = new List<string>();
+                foreach (Match m in Number.Matches(normalizedText.Substring(map[start], map[end] - map[start]))) lineSlots.Add(m.Value);
+                string translation = Number.Replace(pieceValue, m =>
+                {
+                    int at = order.IndexOf(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+                    return at >= 0 && at < lineSlots.Count ? lineSlots[at] : m.Value;
+                });
+                Put(translation, true);
+                previousPiece = true;
+            }
+            Join(false);
+            return built.ToString();
+        }
+
+        /// <summary>The glue between two translated pieces, spaced as the target language spaces.</summary>
+        private static string Joined(string glue, int spacing)
+        {
+            // only a glue of tags (and spaces): a visible sign between the pieces (`：`, `，`, a number) is the game's own
+            // punctuation, kept as it is
+            string bare = AnyTag.Replace(glue, "");
+            if (bare.Trim(' ').Length > 0) return glue;
+            if (spacing > 0 && bare.Length == 0)
+            {
+                var m = OpeningTags.Match(glue);   // closing tags stay with the piece before, the space comes after them
+                return m.Groups[1].Value + " " + m.Groups[2].Value;
+            }
+            if (spacing < 0) return glue.Replace(" ", "");
+            return glue;
+        }
+
+        // ── reading a line as the cut reads it ─────────────────────────────────────────────────────────
+
+        /// <summary>The last character a text SHOWS: its tags skipped, a number slot (`[!v*0]`, filled after) a digit, a variable's slot a letter.</summary>
+        private static char? LastShown(string s)
+        {
+            int i = s.Length - 1;
+            while (i >= 0)
+            {
+                if (s[i] == '>' && s.LastIndexOf('<', i) is int open && open >= 0) { i = open - 1; continue; }
+                if (s[i] == ']' && NumberSlotAtEnd.IsMatch(s.Substring(0, i + 1))) return '0';
+                if (s[i] == ']' && VariableSlotAtEnd.IsMatch(s.Substring(0, i + 1))) return ShownWord;
+                return s[i];
+            }
+            return null;
+        }
+
+        /// <summary>The first character a text SHOWS: its tags skipped, a number slot a digit, a variable's slot a letter.</summary>
+        private static char? FirstShown(string s)
+        {
+            int i = 0;
+            while (i < s.Length)
+            {
+                if (s[i] == '<' && s.IndexOf('>', i) is int close && close > i) { i = close + 1; continue; }
+                if (string.CompareOrdinal(s, i, "[!v*", 0, 4) == 0) return '0';
+                if (string.CompareOrdinal(s, i, VariablePrefix, 0, VariablePrefix.Length) == 0) return ShownWord;
+                return s[i];
+            }
+            return null;
+        }
+
+        /// <summary>Number slots and tags each made one glue character; <paramref name="map"/>[i] is where flat character i starts in the text (and map[flat.Length] its end).</summary>
+        private static string Flatten(string text, out int[] map)
+        {
+            var built = new StringBuilder(text.Length);
+            var m = new List<int>(text.Length + 1);
+            int i = 0;
+            while (i < text.Length)
+            {
+                if (text[i] == '[' && i + 3 < text.Length && text[i + 1] == '!' && text[i + 2] == 'v' && text[i + 3] == '*')
+                {
+                    int close = text.IndexOf(']', i);
+                    if (close > 0) { m.Add(i); built.Append(Slot); i = close + 1; continue; }
+                }
+                // a game variable's slot ([!STR*N], the player's name) is glue like a tag: the line keeps it, the mod
+                // gives its value back
+                if (string.CompareOrdinal(text, i, VariablePrefix, 0, VariablePrefix.Length) == 0)
+                {
+                    int close = text.IndexOf(']', i);
+                    if (close > 0) { m.Add(i); built.Append(TagGlue); i = close + 1; continue; }
+                }
+                // a tag never spans a line nor holds another `<` (Markup.TagPattern)
+                if (text[i] == '<')
+                {
+                    int close = text.IndexOf('>', i);
+                    if (close > i + 1 && text.IndexOfAny(TagBreakers, i + 1, close - i - 1) < 0) { m.Add(i); built.Append(TagGlue); i = close + 1; continue; }
+                }
+                m.Add(i); built.Append(text[i]); i++;
+            }
+            m.Add(text.Length);
+            map = m.ToArray();
+            return built.ToString();
+        }
+
+        private static bool IsContent(string s, int i)
+        {
+            if (s[i] == Slot || s[i] == TagGlue) return false;
+            var c = UnicodeInfo.CategoryOf(s, i);
+            return c <= UnicodeCategory.OtherLetter || c == UnicodeCategory.NonSpacingMark || c == UnicodeCategory.SpacingCombiningMark
+                || c == UnicodeCategory.EnclosingMark || c == UnicodeCategory.DecimalDigitNumber || c == UnicodeCategory.LetterNumber || c == UnicodeCategory.OtherNumber;
+        }
+
+        private static bool HasLetter(string s)
+        {
+            for (int i = 0; i < s.Length; i++) if (UnicodeInfo.CategoryOf(s, i) <= UnicodeCategory.OtherLetter) return true;
+            return false;
+        }
+
+        private static bool HasContent(string s)
+        {
+            for (int i = 0; i < s.Length; i++) if (IsContent(s, i)) return true;
+            return false;
+        }
+    }
+}

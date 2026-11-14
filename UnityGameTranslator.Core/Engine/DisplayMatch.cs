@@ -84,6 +84,7 @@ namespace UnityGameTranslator.Core
             ClearCase();
             ClearLineBreak();
             ClearMarkup();
+            ClearComposed();
             ClearTyping();
         }
 
@@ -92,6 +93,7 @@ namespace UnityGameTranslator.Core
             EnterCase(key);
             EnterLineBreak(key);
             EnterMarkup(key);
+            EnterComposed(key);
             EnterTyping(key);
         }
     }

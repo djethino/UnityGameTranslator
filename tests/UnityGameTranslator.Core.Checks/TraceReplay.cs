@@ -27,6 +27,8 @@ namespace UnityGameTranslator.Core.Checks
     {
         /// <summary>Bench: which lines may be a piece of another — null: every one; "terms": declared terms only; "declared": a declared term or an entry of a list of the game (<c>--pieces</c>).</summary>
         public static string PiecesRule;
+        /// <summary>Bench: an open hole keeps a name no entry knows (<c>--open-holes</c>).</summary>
+        public static bool OpenHoles;
         /// <summary>Bench: where to write the last answer given for each text the game wrote (<c>--answers</c>).</summary>
         public static string AnswersOut;
 
@@ -36,6 +38,8 @@ namespace UnityGameTranslator.Core.Checks
             var host = new ReplayHost { RightToLeft = false, WritesThrough = false, DebugFrame = debugFrame, KeepsUnknownWords = keepOut != null };
             var router = new TextRouter(host);
             host.Router = router;
+            // `--open-holes` (bench): an open hole of a template may keep one whole word no entry knows, when nothing translates
+            if (OpenHoles) host.GameDisplay.OpenHolesKeep = true;
             var answered = new Dictionary<string, string>(StringComparer.Ordinal);
 
             var boxes = new Dictionary<long, ReplayBox>();

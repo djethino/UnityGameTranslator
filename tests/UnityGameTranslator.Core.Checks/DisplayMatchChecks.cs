@@ -28,6 +28,7 @@ namespace UnityGameTranslator.Core.Checks
             TheIndexIsNotMadeAgainForEachLine(check);
             WhatKeepingUnknownWordsCosts(check);
             WhenAKeptLineReadsBetterWhole(check);
+            WhenAnOpenHoleKeepsAName(check);
             WhatTemplatesAsPiecesCost(check);
             TEMPDump();
             WhatTheHoledRungCosts(check);
@@ -682,6 +683,29 @@ namespace UnityGameTranslator.Core.Checks
             string zed = oneLetter.Keeping("Zed item", out keptTab);
             check(zed == "Zed objet" && keptTab.Count == 1 && keptTab[0] == "Zed", "…and keeps a word that is one (`Zed` of `Zed item`)", $"the same rule, the other side of it (got [{zed}])");
             check(KeptWords.Active != KeptWords.Candidate.Everything, "and the one in force is never `everything`", "that candidate exists to measure with");
+        }
+
+        // BENCH switch `OpenHolesKeep` (off in the game): an OPEN hole `[!T*N]` of a template keeps ONE whole word no entry knows, as a hole of a
+        // number does, so a short sentence template answers the whole line with the names as the game wrote them — only where nothing
+        // translates. Invented words; every guard seen red by taking it away.
+        private static void WhenAnOpenHoleKeepsAName(Action<bool, string, string> check)
+        {
+            var store = new Dictionary<string, TranslationEntry>
+            {
+                ["[!T*0] gave [!T*1] a gift."] = Line("[!T*0] a offert un cadeau à [!T*1]."),
+                ["[!T*0]bcdefgh"] = Line("[!T*0] fait"),
+            };
+            DisplayMatch Made(bool on) { var d = new DisplayMatch(store); d.OpenHolesKeep = on; return d; }
+
+            string Kept(DisplayMatch d, string text) { string r = d.Keeping(text, out _); return r; }
+            check(Kept(Made(true), "Zed gave Maren a gift.") == "Zed a offert un cadeau à Maren.", "an open hole keeps a name no entry knows, one whole word", "two names the file has never met: the sentence answers");
+            check(Kept(Made(false), "Zed gave Maren a gift.") == null, "…and does not with the switch off, which is the game", "nothing changes where nobody asked");
+            check(Kept(Made(true), "Zed gave a gift.") == null, "an empty hole is not a name", "a hole takes at least a character");
+            check(Kept(Made(true), "Zed Rex gave Maren a gift.") == null, "two words in a hole are refused (the open hole keeps ONE word)", "never a half-sentence taken for a name");
+            check(Kept(Made(true), "Zed<b>x</b> gave Maren a gift.") == null, "a value with markup among its letters is no word and is refused", "one word is content with no sign in it");
+            check(Kept(Made(true), "<b>Zed</b> gave <i>Maren</i> a gift.") == "<b>Zed</b> a offert un cadeau à <i>Maren</i>.", "…a name the game wrapped whole in its tag is kept, the tag with it", "Inside(valeur)");
+            check(Kept(Made(true), "Tabcdefgh") == null, "the start of a word is never a name (`Ta` before `bcdefgh`)", "UAX #14: no break between `a` and `b`");
+            check(Made(true).ByToken("Zed gave Maren a gift.") == null, "the ladder's rung does not keep: with a translation, the line goes to it", "kept is null there, as for a number hole");
         }
 
         // What the composition costs once a TEMPLATE is a piece of a line (a key with holes, tried on every span of a line from an edge to an

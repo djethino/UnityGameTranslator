@@ -509,8 +509,14 @@ namespace UnityGameTranslator.Core
                 {
                     // an open text slot holds a text the file translates, or a variable the mod declares
                     if (IsVariableSlot(Inside(hole) ?? hole)) continue;
-                    if (TextOf(hole) == null || !cuts.Allow(start) || !cuts.Allow(end)) return false;
-                    continue;
+                    if (TextOf(hole) != null && cuts.Allow(start) && cuts.Allow(end)) continue;
+                    // BENCH SWITCH, off in the game: nothing translates, and the hole holds a name no file knows — ONE whole word, as a hole of
+                    // a number keeps it (analyse/smart-suivi-mod.md, "un trou OUVERT qui garde un nom"). One word is a run of content with no
+                    // glue and no sign in it, so a value that holds markup with words around it is never one (the game's own token taking a
+                    // sentence — `{x2} the {x1}!`, Dawn 2026-10-31 — needs several words: not kept here).
+                    if (kept != null && OpenHolesKeep && TextOf(hole) == null
+                        && IsOneWord(Inside(hole) ?? hole) && cuts.Allow(start) && cuts.Allow(end)) { kept.Add(Inside(hole) ?? hole); continue; }
+                    return false;
                 }
                 // a value the game wrapped in its tags is judged by its inside
                 string value = Inside(hole) ?? hole;
@@ -557,6 +563,9 @@ namespace UnityGameTranslator.Core
             for (int i = 0; i < s.Length; i++) if (!IsContent(s, i)) return false;
             return true;
         }
+
+        /// <summary>Bench only (see <see cref="SlotsHold"/>): an open hole may keep ONE whole word no entry knows, when nothing translates.</summary>
+        internal bool OpenHolesKeep;
 
         private static bool HasDigit(string s)
         {

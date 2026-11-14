@@ -83,6 +83,35 @@ namespace UnityGameTranslator.Core
         }
 
         /// <summary>
+        /// The entries that make up <c>text[start..end]</c>, glued — the first way found, shortest entries first, each beginning and ending
+        /// where <paramref name="allow"/> says a text may be cut; null when no way exists. (The way <see cref="RepeatedEndsAt"/> reached the end by.)
+        /// </summary>
+        public List<string> Decompose(string text, int start, int end, Func<int, bool> allow = null)
+        {
+            var failed = new HashSet<int>();
+            var ends = new List<int>();
+            var made = new List<string>();
+            bool Go(int at)
+            {
+                if (at == end) return true;
+                if (failed.Contains(at)) return false;
+                var here = new List<int>();
+                EndsAt(text, at, here);
+                foreach (int to in here)
+                {
+                    if (to > end) break;
+                    if (allow != null && !allow(to)) continue;
+                    made.Add(text.Substring(at, to - at));
+                    if (Go(to)) return true;
+                    made.RemoveAt(made.Count - 1);
+                }
+                failed.Add(at);
+                return false;
+            }
+            return (allow == null || allow(start)) && Go(start) ? made : null;
+        }
+
+        /// <summary>
         /// Where one entry or several of them glued, one after the other, can end from <paramref name="at"/> (the slot of a list
         /// ending with `*`), shortest first — the same order a hole of free text takes its ends in. Each entry of them must begin and
         /// end where <paramref name="allow"/> says a text may be cut (the whole-word rule is the entries': an entry is one whole word,

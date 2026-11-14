@@ -10,6 +10,9 @@ namespace UnityGameTranslator.Core
     {
         public string Name;
         public IReadOnlyList<string> Values;
+        private HashSet<string> _members;
+        /// <summary>Whether the list holds this entry.</summary>
+        public bool Holds(string entry) => entry != null && (_members ?? (_members = new HashSet<string>(Values, StringComparer.Ordinal))).Contains(entry);
         /// <summary>What stands between two repeated entries when no text holds them; null when the list says nothing.</summary>
         public string Join;
         /// <summary>The case of the first letter of each entry after the first (<see cref="ListJoin"/>: `lower-first`, `upper-first`); null: each keeps its own capital.</summary>
@@ -77,13 +80,29 @@ namespace UnityGameTranslator.Core
 
         public void Rebuild()
         {
-            _lists.Clear(); _templateOf.Clear(); _templates.Clear(); _problems.Clear(); _termKeys.Clear(); _idOwner.Clear(); _tokens = new string[0];
-            ReadLists(_listsSection);
+            Reset();
             foreach (var line in _store)
             {
                 if (line.Value?.Fields != null && line.Value.Fields.Term) _termKeys.Add(line.Key);
                 EnterTemplate(line.Key);
             }
+        }
+
+        /// <summary>The same, over keys the caller took a copy of — when lines may be added to the store while it is read.</summary>
+        public void Rebuild(IReadOnlyList<string> keys)
+        {
+            Reset();
+            foreach (string key in keys)
+            {
+                if (_store.TryGetValue(key, out var line) && line?.Fields != null && line.Fields.Term) _termKeys.Add(key);
+                EnterTemplate(key);
+            }
+        }
+
+        private void Reset()
+        {
+            _lists.Clear(); _templateOf.Clear(); _templates.Clear(); _problems.Clear(); _termKeys.Clear(); _idOwner.Clear(); _tokens = new string[0];
+            ReadLists(_listsSection);
         }
 
         /// <summary>A line that arrived (the editor, a download, a retranslation): read as the others were.</summary>

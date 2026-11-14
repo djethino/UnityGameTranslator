@@ -29,6 +29,8 @@ namespace UnityGameTranslator.Core.Checks
         public static string PiecesRule;
         /// <summary>Bench: an open hole keeps a name no entry knows (<c>--open-holes</c>).</summary>
         public static bool OpenHoles;
+        /// <summary>BENCH: the file's `_lists` are read by the display (closed slots answer); off in the game until the decision is taken.</summary>
+        public static bool Lists;
         /// <summary>Bench: where to write the last answer given for each text the game wrote (<c>--answers</c>).</summary>
         public static string AnswersOut;
 
@@ -111,7 +113,8 @@ namespace UnityGameTranslator.Core.Checks
                         foreach (var kv in TranslationFileEntries.ReadAll(file).Entries)
                             host.AddEntry(kv.Key, kv.Value);
                         host.FileLoaded();
-                        Console.WriteLine($"file: {host.GameStore.Count} entries from {copy}");
+                        if (Lists && file["_lists"] != null) host.GameDisplay.UseFormatTwo(file["_lists"]);
+                        Console.WriteLine($"file: {host.GameStore.Count} entries from {copy}{(Lists && file["_lists"] != null ? ", " + host.GameDisplay.FormatTwo.Lists.Count + " lists, " + host.GameDisplay.FormatTwo.Templates.Count + " closed templates" : "")}");
                     }
                     continue;
                 }

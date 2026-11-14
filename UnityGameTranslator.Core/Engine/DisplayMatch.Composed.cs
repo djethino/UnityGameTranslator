@@ -594,7 +594,7 @@ namespace UnityGameTranslator.Core
                             if (at0 >= occurrences.Count) continue;
                             from_i[k] = occurrences[at0] + inLine[k].Anchor.Length;   // raw end of the first anchor from here
                             if (from_i[k] < minEnd) minEnd = from_i[k];
-                            widest = Math.Max(widest, inLine[k].FixedLength + inLine[k].Order.Count * maxHole);
+                            widest = Math.Max(widest, Reach(inLine[k], maxHole, n));
                         }
                         // A template that opens with a text hole, then its anchor as the first fixed text: the hole of EVERY span from here is
                         // the text between here and the anchor's first occurrence (the hole takes the shortest run that lets the key match,
@@ -608,7 +608,7 @@ namespace UnityGameTranslator.Core
                                 if (from_i[k] < 0 || !t.OpensOnHole || t.Order[0][2] != 'T' || t.AfterFirstHole == null || t.AfterFirstHole != t.Anchor) continue;
                                 int firstAnchor = from_i[k] - t.Anchor.Length;
                                 // (an anchor farther than a span may reach has no span to settle: not looked at)
-                                if (firstAnchor <= map[i] || firstAnchor > map[lineEnd] || firstAnchor - map[i] > t.FixedLength + t.Order.Count * maxHole) continue;
+                                if (firstAnchor <= map[i] || firstAnchor > map[lineEnd] || firstAnchor - map[i] > Reach(t, maxHole, n)) continue;
                                 if (!OpenHoleMayHold(normalizedText.Substring(map[i], firstAnchor - map[i]), unknownWords)) (closed ?? (closed = new bool[inLine.Count]))[k] = true;
                             }
                         if (minEnd != int.MaxValue)
@@ -620,7 +620,7 @@ namespace UnityGameTranslator.Core
                                 for (int k = 0; k < inLine.Count; k++)
                                 {
                                     var t = inLine[k];
-                                    if (from_i[k] < 0 || map[j] < from_i[k] || j - i > t.FixedLength + t.Order.Count * maxHole || (closed != null && closed[k])) continue;
+                                    if (from_i[k] < 0 || map[j] < from_i[k] || j - i > Reach(t, maxHole, n) || (closed != null && closed[k])) continue;
                                     if (startsOnGlue && !t.OpensOnGlue && !t.OpensOnHole || endsOnGlue && !t.ClosesOnGlue && !t.ClosesOnHole) continue;
                                     if (!t.OpensOnHole && flat[i] != t.FirstFlat || !t.ClosesOnHole && flat[j - 1] != t.LastFlat) continue;
                                     if (span == null) span = normalizedText.Substring(map[i], map[j] - map[i]);

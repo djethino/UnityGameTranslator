@@ -87,6 +87,7 @@ namespace UnityGameTranslator.Core.Checks
                 int piecesAt = Array.IndexOf(args, "--pieces");
                 TraceReplay.PiecesRule = piecesAt > 0 && piecesAt + 1 < args.Length ? args[piecesAt + 1] : null;
                 TraceReplay.OpenHoles = Array.IndexOf(args, "--open-holes") > 0;
+                TraceReplay.Lists = Array.IndexOf(args, "--lists") > 0;
                 int answersAt = Array.IndexOf(args, "--answers");
                 TraceReplay.AnswersOut = answersAt > 0 && answersAt + 1 < args.Length ? args[answersAt + 1] : null;
                 return TraceReplay.Run(args[1], maxDiffs, debugFrame, sweepEvery, keepOut);

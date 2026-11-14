@@ -30,8 +30,8 @@ namespace UnityGameTranslator.Core.Checks
             WhenAKeptLineReadsBetterWhole(check);
             WhenAnOpenHoleKeepsAName(check);
             WhatAnOpenHoleCosts(check);
+            ASlotThatIsAnEntryOfAList(check);
             WhatTemplatesAsPiecesCost(check);
-            TEMPDump();
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
             TheExpansionReadingIsTheEngines(check);
@@ -623,33 +623,6 @@ namespace UnityGameTranslator.Core.Checks
                 "made again only when the waiting list costs a text more than a pass, by the costs measured as they are used");
         }
 
-        // What the composition costs when it may KEEP a word no entry knows (Compose with unknownWords: the cut of a text into known
-        // pieces and words shown as they are) — the path a prototype froze on for 27 s and for 688 s. A file of 50 000 lines of
-        // single words and pairs, then texts of 200, 2 000 and 20 000 characters of the shapes that are hard for a cut: words with a
-        // fifth of them unknown, no glue at all (one run of letters), all glue (blanks and punctuation), a hundred lines, a script
-        // without blanks. Time and bytes, the same text asked once.
-        private static void TEMPDump()
-        {
-            string path = Environment.GetEnvironmentVariable("UGT_DUMP"); if (path == null) return;
-            var rnd = new Random(5); var store = new Dictionary<string, TranslationEntry>();
-            for (int i = 0; i < 12; i++) store["w" + i] = Line("t" + i);
-            for (int i = 0; i < 6; i++) store["w" + i + " w" + (i + 1)] = Line("p" + i);
-            for (int i = 0; i < 3; i++) store["w" + i + " w" + (i + 1) + " w" + (i + 2)] = Line("q" + i);
-            var display = new DisplayMatch(store);
-            var compose = typeof(DisplayMatch).GetMethod("Compose", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var o = new System.Text.StringBuilder();
-            string[] glues = { " ", " ", " ", "  ", ", ", ". ", ((char)10).ToString(), " - " };
-            for (int t = 0; t < 6000; t++)
-            {
-                var sb = new System.Text.StringBuilder(); int n = 1 + rnd.Next(14);
-                for (int w = 0; w < n; w++) { int r = rnd.Next(10); sb.Append(r < 5 ? "w" + rnd.Next(14) : r < 7 ? "zq" + rnd.Next(5) : r < 8 ? "一" + "w" + rnd.Next(3) : "w" + rnd.Next(14)); if (w < n - 1) sb.Append(glues[rnd.Next(glues.Length)]); }
-                object[] args = { sb.ToString(), true, 0, null, false };
-                string a = (string)compose.Invoke(display, args);
-                o.Append(sb.ToString().Replace((char)10, (char)126)).Append(" => ").Append(a?.Replace((char)10, (char)126)).Append(" | ").Append(args[2]).Append(" | ").Append(string.Join("#", (List<string>)args[3]).Replace((char)10, (char)126)).Append((char)10);
-            }
-            File.WriteAllText(path, o.ToString());
-        }
-
         // Keeping a word no entry knows is not always better than leaving the line whole: a name among known words is, a phrase
         // two thirds unknown with a translated word in the middle is not. The criterion is ONE pure function with two candidates
         // (KeptWords) — a proposition, the user decides; these are its rows, with invented words.
@@ -707,6 +680,68 @@ namespace UnityGameTranslator.Core.Checks
             check(Kept(Made(true), "<b>Zed</b> gave <i>Maren</i> a gift.") == "<b>Zed</b> a offert un cadeau à <i>Maren</i>.", "…a name the game wrapped whole in its tag is kept, the tag with it", "Inside(valeur)");
             check(Kept(Made(true), "Tabcdefgh") == null, "the start of a word is never a name (`Ta` before `bcdefgh`)", "UAX #14: no break between `a` and `b`");
             check(Made(true).ByToken("Zed gave Maren a gift.") == null, "the ladder's rung does not keep: with a translation, the line goes to it", "kept is null there, as for a number hole");
+        }
+
+        // A closed slot (`[!L*list]`) of a template: an ENTRY of a list the game holds, never free text — what the line shows in its place is
+        // the form the template takes of that entry (its `use`, its own translation otherwise), the forms of a class when the slot agrees
+        // with another, entries glued joined as their list says. Everything here is invented (no game's words).
+        private static void ASlotThatIsAnEntryOfAList(Action<bool, string, string> check)
+        {
+            const string found = "You found a [!L*kinds].";
+            const string wholeWord = "[!L*kinds]s sleep";
+            const string glued = "得到[!L*glyphs*]";
+            const string tiered = "Found: [!L*kinds] [!L*tiers].";
+            string foundId = UnityGameTranslator.Common.TemplateIds.Of(found), tieredId = UnityGameTranslator.Common.TemplateIds.Of(tiered);
+            var file = new JObject
+            {
+                ["_engine_version"] = 2,
+                ["_uuid"] = "u-1",
+                ["_lists"] = new JObject
+                {
+                    ["lists"] = new JObject
+                    {
+                        ["kinds"] = new JObject { ["values"] = new JArray("Sword", "Axe", "Spear") },
+                        ["tiers"] = new JObject { ["values"] = new JArray("Old", "New") },
+                        ["glyphs"] = new JObject { ["values"] = new JArray("剑", "斧"), ["join"] = " and " },
+                    },
+                },
+                ["Sword"] = new JObject
+                {
+                    ["v"] = "Epee", ["t"] = "A", ["forms"] = new JObject { ["f1"] = "epees" },
+                    ["use"] = new JObject { [foundId] = "f1" }, ["class"] = new JObject { [tieredId] = "c1" },
+                },
+                ["Axe"] = new JObject { ["v"] = "Hache", ["t"] = "A", ["class"] = new JObject { [tieredId] = "c0" } },
+                ["Old"] = new JObject
+                {
+                    ["v"] = "Ancien", ["t"] = "A", ["forms"] = new JObject { ["f1"] = "ancienne", ["f2"] = "ancien" },
+                    ["use"] = new JObject { [tieredId] = new JObject { ["c0"] = "f1", ["c1"] = "f2" } },
+                },
+                ["剑"] = new JObject { ["v"] = "Sword", ["t"] = "A" },
+                ["斧"] = new JObject { ["v"] = "Axe", ["t"] = "A" },
+                [found] = new JObject { ["v"] = "Vous avez trouve [!L*kinds].", ["t"] = "A" },
+                [wholeWord] = new JObject { ["v"] = "[!L*kinds] dort", ["t"] = "A" },
+                [glued] = new JObject { ["v"] = "Obtenu [!L*glyphs*]", ["t"] = "A" },
+                [tiered] = new JObject { ["v"] = "Trouve : [!L*kinds] [!L*tiers=kinds].", ["t"] = "A" },
+                ["Lost [!L*nowhere]"] = new JObject { ["v"] = "Perdu [!L*nowhere]", ["t"] = "A" },
+            };
+            var store = TranslationFileEntries.ReadAll(file).Entries;
+            var display = new DisplayMatch(store);
+            check(display.ByToken("You found a Axe.") == null, "with no list read (a file of the format 1) a key with a closed slot answers nothing", "as it never could: the slot has no entries");
+            display.UseFormatTwo(file["_lists"]);
+
+            check(display.ByToken("You found a Axe.") == "Vous avez trouve Hache.", "a closed slot takes an entry of its list and shows the entry's own translation", "an entry whose `use` says nothing for this template");
+            check(display.ByToken("You found a Sword.") == "Vous avez trouve epees.", "…or the form its `use` names for this template", "`use[template id] = f1`");
+            check(display.ByToken("You found a Stick.") == null, "a text that is no entry of the list is not the slot's", "a closed slot never takes free text");
+            check(display.ByToken("You found a Spear.") == null, "an entry of the list that is no line of the file cannot fill the slot", "nobody translated it");
+            store["Spear"] = Line("Lance");
+            display.Added("Spear");
+            check(display.ByToken("You found a Spear.") == "Vous avez trouve Lance.", "…until its line arrives", "an entry that arrives later is taken from then on");
+            check(display.ByToken("Axes sleep") == null && display.ByToken("Axe sleep") == null, "an entry is one whole word: `Axe` cut out of `Axes` is not taken", "UAX #14: no break between `e` and `s`");
+            check(display.ByToken("得到剑斧") == "Obtenu Sword and Axe" && display.ByToken("得到剑") == "Obtenu Sword", "a slot over a list, repeated, takes entries glued and shows them as their list joins them", "`join` of the list: the language's own, written in the file");
+            check(display.ByToken("Found: Axe Old.") == "Trouve : Hache ancienne." && display.ByToken("Found: Sword Old.") == "Trouve : Epee ancien.",
+                "a slot that agrees with another takes the form of the class the other's entry gives", "`class[template id]` of the entry in the slot it agrees with, `use` by class");
+            check(display.ByToken("Lost Axe") == null, "a slot over a list the file does not hold matches nothing", "the problem is the file's, said by FormatTwoIndex.Problems");
+            check(display.ByToken("You found a Axe.") == "Vous avez trouve Hache." && display.FormatTwo.Lists.Count == 3, "the display holds what the file said of its lists", "read once, with every index");
         }
 
         // What an OPEN hole costs (the bench switch off, then ON): 50 000 words and 5 000 templates `[!T*0] anchorN [!T*1]` (an open hole at
@@ -808,6 +843,11 @@ namespace UnityGameTranslator.Core.Checks
             check(worst < 500, $"no shape of 20 000 characters takes half a second with templates as pieces ({worst:F0} ms at worst)", "24 s at 2 000 characters before a span was bounded by what a hole can hold; a loose ceiling, noise-proof");
         }
 
+        // What the composition costs when it may KEEP a word no entry knows (Compose with unknownWords: the cut of a text into known
+        // pieces and words shown as they are) — the path a prototype froze on for 27 s and for 688 s. A file of 50 000 lines of
+        // single words and pairs, then texts of 200, 2 000 and 20 000 characters of the shapes that are hard for a cut: words with a
+        // fifth of them unknown, no glue at all (one run of letters), all glue (blanks and punctuation), a hundred lines, a script
+        // without blanks. Time and bytes, the same text asked once.
         private static void WhatKeepingUnknownWordsCosts(Action<bool, string, string> check)
         {
             var random = new Random(17);

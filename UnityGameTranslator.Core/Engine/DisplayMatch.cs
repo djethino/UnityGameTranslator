@@ -56,10 +56,12 @@ namespace UnityGameTranslator.Core
         {
             lock (_gate)
             {
+                // A copy of the keys: the worker adds lines while this walks, under the cache's lock the caller holds.
+                var keys = new List<string>(_store.Keys);
+                ForgetLists(keys);
                 ClearIndexes();
                 BeginBulk();
-                // A copy of the keys: the worker adds lines while this walks, under the cache's lock the caller holds.
-                foreach (string key in new List<string>(_store.Keys)) Enter(key);
+                foreach (string key in keys) Enter(key);
                 EndBulk();
                 BuildTemplateIndex();
             }
@@ -69,7 +71,7 @@ namespace UnityGameTranslator.Core
         public void Added(string key)
         {
             if (key == null) return;
-            lock (_gate) { Enter(key); }
+            lock (_gate) { EntryArrived(key); Enter(key); }
         }
 
         /// <summary>A line of the file that is usable: it holds a translation, and is not one the game must keep as it is.</summary>

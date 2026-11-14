@@ -54,6 +54,10 @@ namespace UnityGameTranslator.Core
             public char FirstFlat, LastFlat;
             /// <summary>The exact text, no tag in it, that follows the key's first hole; null when it is anything else.</summary>
             public string AfterFirstHole;
+            /// <summary>One of its closed slots takes several entries glued: no length bounds its span but the line's.</summary>
+            public bool Repeated;
+            /// <summary>The identifier of the key (<c>TemplateIds.Of</c>): what an entry's `use` and `class` are keyed by; worked out when first asked.</summary>
+            public string Id;
             /// <summary>Which of two templates a line matches is the more specific: more fixed text.</summary>
             public int Specificity => FixedLength * 2;
             /// <summary>Whether a text with this many line breaks can fill the template whole (a final break may stand outside: `$` matches before it).</summary>
@@ -169,7 +173,7 @@ namespace UnityGameTranslator.Core
 
         // ── a key read as a template ─────────────────────────────────────────────────────────────
 
-        /// <summary>The holes of a key, left to right: a number slot or an open text slot, outside its own tags.</summary>
+        /// <summary>The holes of a key, left to right: a number slot, an open text slot or a closed one (over a list), outside its own tags.</summary>
         private static List<(int Index, int Length, string Value)> HolesOf(string key, bool outsideTags = true)
         {
             var holes = new List<(int, int, string)>();
@@ -177,6 +181,13 @@ namespace UnityGameTranslator.Core
             {
                 if (key[i] != '[' || key[i + 1] != '!' || key[i + 3] != '*') continue;
                 char kind = key[i + 2];
+                if (kind == 'L')
+                {
+                    if (!ClosedSlotAt(key, i, out int closedEnd, out _, out _, out _)) continue;
+                    if (!outsideTags || !InsideKeyTag(key, i)) holes.Add((i, closedEnd - i, key.Substring(i, closedEnd - i)));
+                    i = closedEnd - 1;
+                    continue;
+                }
                 if (kind != 'v' && kind != 'T') continue;
                 int j = i + 4, digits = j;
                 while (j < key.Length && key[j] >= '0' && key[j] <= '9') j++;
@@ -185,6 +196,32 @@ namespace UnityGameTranslator.Core
                 i = j;
             }
             return holes;
+        }
+
+        /// <summary>
+        /// A closed slot — `[!L*list]`, `[!L*list*]` (one or several entries glued), `[!L*list=other]` (agreeing with another slot) — that
+        /// begins at <paramref name="at"/>: the socle's grammar (<c>LineMarkers.ClosedSlotPattern</c>: a name holds none of `] [ : = *`),
+        /// read by a scan like the other holes, never by a pattern.
+        /// </summary>
+        internal static bool ClosedSlotAt(string s, int at, out int end, out string list, out bool repeated, out string agrees)
+        {
+            end = -1; list = null; repeated = false; agrees = null;
+            if (at + 5 >= s.Length || s[at] != '[' || s[at + 1] != '!' || s[at + 2] != 'L' || s[at + 3] != '*') return false;
+            int i = at + 4, name = i;
+            while (i < s.Length && s[i] != ']' && s[i] != '[' && s[i] != ':' && s[i] != '=' && s[i] != '*') i++;
+            if (i == name || i >= s.Length) return false;
+            list = s.Substring(name, i - name);
+            if (s[i] == '*') { repeated = true; i++; }
+            if (i < s.Length && s[i] == '=')
+            {
+                int other = ++i;
+                while (i < s.Length && s[i] != ']' && s[i] != '[' && s[i] != ':' && s[i] != '=' && s[i] != '*') i++;
+                if (i == other) return false;
+                agrees = s.Substring(other, i - other);
+            }
+            if (i >= s.Length || s[i] != ']') return false;
+            end = i + 1;
+            return true;
         }
 
         /// <summary>
@@ -258,10 +295,11 @@ namespace UnityGameTranslator.Core
             return new Template { Key = key, Anchor = key.Substring(bestStart, bestLength), FixedLength = key.Length - holeLength };
         }
 
-        /// <summary>The end of a hole (`[!v*` or `[!T*` and ASCII digits and `]`) that begins at <paramref name="at"/>.</summary>
+        /// <summary>The end of a hole (`[!v*` or `[!T*` and ASCII digits and `]`, or a closed slot) that begins at <paramref name="at"/>.</summary>
         private static bool HoleEnd(string key, int at, out int end)
         {
             end = -1;
+            if (at + 4 < key.Length && key[at + 1] == '!' && key[at + 2] == 'L' && key[at + 3] == '*') return ClosedSlotAt(key, at, out end, out _, out _, out _);
             if (at + 4 >= key.Length || key[at + 1] != '!' || key[at + 3] != '*' || (key[at + 2] != 'v' && key[at + 2] != 'T')) return false;
             int j = at + 4, digits = j;
             while (j < key.Length && key[j] >= '0' && key[j] <= '9') j++;
@@ -270,15 +308,18 @@ namespace UnityGameTranslator.Core
             return true;
         }
 
+        /// <summary>How long a span a template may fill: its fixed text and, for each hole, what a hole can hold — but a closed slot of several entries glued, which only the line bounds.</summary>
+        private static int Reach(Template t, int maxHole, int line) => t.Repeated ? line : t.FixedLength + t.Order.Count * maxHole;
+
         /// <summary>The template's pattern, holes and tags, worked out once; false when the key turns out to be no template.</summary>
-        private static bool Prepare(Template t)
+        private bool Prepare(Template t)
         {
             if (t.Prepared) return !t.Dead;
             t.Prepared = true;
             string key = t.Key;
             var holes = HolesOf(key);
             var order = new List<string>(); var tags = new List<string>(); var touching = new List<int>();
-            var literals = new List<IList<TemplatePattern.Item>>(); var kinds = new List<TemplatePattern.HoleKind>();
+            var literals = new List<IList<TemplatePattern.Item>>(); var kinds = new List<TemplatePattern.HoleKind>(); var sets = new List<ClosedSet>();
             var fixedText = new StringBuilder();
             string longest = "";
             bool moreLines = false;
@@ -286,13 +327,25 @@ namespace UnityGameTranslator.Core
             foreach (var hole in holes)
             {
                 string literal = key.Substring(at, hole.Index - at);
-                // two number or text slots touching are kept: each must hold a number or a known text, so the cut is searched
-                if (literal.Length == 0 && order.Count > 0) touching.Add(order.Count - 1);
+                // two number or text slots touching are kept: each must hold a number or a known text, so the cut is searched (a closed slot
+                // needs none: its ends are its entries')
+                if (literal.Length == 0 && order.Count > 0 && sets[order.Count - 1] == null) touching.Add(order.Count - 1);
                 literals.Add(ItemsOf(literal, tags, ref longest));
                 fixedText.Append(literal);
                 bool last = hole.Index + hole.Length == key.Length;
+                ClosedSet set = null;
                 if (hole.Value[2] == 'v') { kinds.Add(last ? TemplatePattern.HoleKind.SlotOrAny : TemplatePattern.HoleKind.SlotOrLine); if (last) moreLines = true; }
+                else if (hole.Value[2] == 'L')
+                {
+                    ClosedSlotAt(hole.Value, 0, out _, out string list, out bool repeated, out _);
+                    set = SetOf(list);
+                    // a slot over a list the file does not hold, or holds no entry of that is a line of it, can match nothing
+                    if (set == null || set.Count == 0) { t.Dead = true; return false; }
+                    kinds.Add(repeated ? TemplatePattern.HoleKind.ClosedRepeated : TemplatePattern.HoleKind.Closed);
+                    if (repeated) t.Repeated = true;
+                }
                 else kinds.Add(TemplatePattern.HoleKind.Line);
+                sets.Add(set);
                 order.Add(hole.Value);
                 at = hole.Index + hole.Length;
             }
@@ -312,7 +365,7 @@ namespace UnityGameTranslator.Core
             t.FirstFlat = flatHead.Length > 0 ? flatHead[0] : '\0'; t.LastFlat = flatTail.Length > 0 ? flatTail[flatTail.Length - 1] : '\0';
             t.AfterFirstHole = literals.Count > 1 && literals[1].Count == 1 ? literals[1][0].Text : null;
             t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
-            t.Pattern = new TemplatePattern(literals, kinds); t.Breaks = breaks; t.MoreLines = moreLines || tags.Count > 0;
+            t.Pattern = new TemplatePattern(literals, kinds, sets); t.Breaks = breaks; t.MoreLines = moreLines || tags.Count > 0;
             return true;
         }
 
@@ -481,7 +534,7 @@ namespace UnityGameTranslator.Core
         private TemplatePattern.Found MatchSlots(Template t, string text, Cuts cuts, ref List<string> kept)
         {
             var these = kept != null ? new List<string>() : null;
-            var found = t.Pattern.Find(text);
+            var found = t.Pattern.Find(text, allow: cuts.Allow);
             if (found != null && SlotsHold(t, text, found, cuts, these)) { kept = these; return found; }
             if (t.Touching == null || found == null) return null;
             // every hole takes at least one character: a cut's match is one of the template's, and a cut hole is never longer
@@ -497,7 +550,7 @@ namespace UnityGameTranslator.Core
             foreach (int hole in t.Touching)
                 for (int length = 1; length <= longestLine && length < text.Length; length++)
                 {
-                    var cut = t.Pattern.Find(text, hole, length);
+                    var cut = t.Pattern.Find(text, hole, length, cuts.Allow);
                     if (cut == null) continue;
                     // each cut a number or a known text, never several words composed: every length would make the slot a new text
                     // to compose — one letter of 733 characters was 415 of them, 27 s of a frozen game in the prototype
@@ -517,6 +570,8 @@ namespace UnityGameTranslator.Core
             for (int i = 0; i < t.Order.Count; i++)
             {
                 int start = found.Start[i], end = found.End[i];
+                // a closed hole holds an entry of its list: the search took it as one, and each end where the text may be cut
+                if (t.Order[i][2] == 'L') continue;
                 string hole = text.Substring(start, end - start);
                 if (t.Order[i][2] == 'T')
                 {
@@ -616,7 +671,7 @@ namespace UnityGameTranslator.Core
             var filled = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < t.Order.Count; i++)
             {
-                if (filled.ContainsKey(t.Order[i])) continue;
+                if (filled.ContainsKey(t.Order[i]) || t.Order[i][2] == 'L') continue;   // (a closed slot is filled by its translation's own, below)
                 string value = text.Substring(found.Start[i], found.End[i] - found.Start[i]);
                 // a text the file translates (`[!T*0]`): its translation, by the ladder's own rungs
                 if (t.Order[i][2] == 'T') { filled[t.Order[i]] = TextOf(value) ?? value; continue; }
@@ -636,6 +691,7 @@ namespace UnityGameTranslator.Core
                 filled[t.Order[i]] = replaced ?? value;
             }
             string translation = TagMarks(t, _store[t.Key].ShownOrValue);
+            if (!FillClosed(t, found, text, translation, filled)) return null;
             return ShownTagsBack(t, found, Apply(translation, filled));
         }
 

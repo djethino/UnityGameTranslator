@@ -251,6 +251,7 @@
     <Compile Include="../../UnityGameTranslator.Core/Engine/RedressPattern.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/ExpansionPattern.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/TemplatePattern.cs" />
+    <Compile Include="../../UnityGameTranslator.Core/Engine/ClosedSet.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/AnchorAutomaton.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/FormatTwoIndex.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/RowPacking.cs" />

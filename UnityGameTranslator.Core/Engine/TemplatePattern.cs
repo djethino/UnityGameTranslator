@@ -36,6 +36,10 @@ namespace UnityGameTranslator.Core
             SlotOrAny,
             /// <summary>One character more at a time, on one line.</summary>
             Line,
+            /// <summary>An ENTRY of a list the game holds, never free text (a closed slot): each end an entry has there, shortest first.</summary>
+            Closed,
+            /// <summary>One entry or several glued (a closed slot of a list, ending with `*`): each end they can reach, shortest first.</summary>
+            ClosedRepeated,
         }
 
         /// <summary>One part of a literal: exact text, or a tag of the key standing for a tag of its kind.</summary>
@@ -58,11 +62,20 @@ namespace UnityGameTranslator.Core
         private readonly Item[][] _literals;      // holes + 1
         private readonly int[] _firstTag;         // the index of a literal's first tag among all the template's tags
         private readonly HoleKind[] _holes;
+        private readonly ClosedSet[] _sets;       // the entries of each closed hole's list (null for the others)
         private readonly int _tagCount;
 
-        public TemplatePattern(IList<IList<Item>> literals, IList<HoleKind> holes)
+        public TemplatePattern(IList<IList<Item>> literals, IList<HoleKind> holes, IList<ClosedSet> sets = null)
         {
             if (literals.Count != holes.Count + 1) throw new ArgumentException("one more literal than holes");
+            if (sets != null && sets.Count != holes.Count) throw new ArgumentException("one set (or null) for each hole");
+            _sets = new ClosedSet[holes.Count];
+            for (int h = 0; h < holes.Count; h++)
+            {
+                bool closed = holes[h] == HoleKind.Closed || holes[h] == HoleKind.ClosedRepeated;
+                if (closed && (sets == null || sets[h] == null)) throw new ArgumentException("a closed hole needs the entries of its list");
+                _sets[h] = closed ? sets[h] : null;
+            }
             _literals = new Item[literals.Count][];
             _firstTag = new int[literals.Count];
             int tags = 0;
@@ -85,14 +98,16 @@ namespace UnityGameTranslator.Core
         /// The first match, hole <paramref name="cutHole"/> taking exactly <paramref name="cutLength"/> characters on one line when
         /// it is given (≥ 0); null when the template does not match.
         /// </summary>
-        public Found Find(string text, int cutHole = -1, int cutLength = 0)
+        /// <param name="allow">Whether the text may be cut at a place (the whole-word rule), asked of the two ends of an entry in a closed hole: they
+        /// are tried one after the other here, and judged after the match a hole whose first entry cut a word would never try its second.</param>
+        public Found Find(string text, int cutHole = -1, int cutLength = 0, Func<int, bool> allow = null)
         {
             var found = new Found(_holes.Length, _tagCount);
             var failed = new bool[(_holes.Length + 1) * (text.Length + 1)];
-            return Go(text, 0, 0, cutHole, cutLength, found, failed) ? found : null;
+            return Go(text, 0, 0, cutHole, cutLength, found, failed, allow) ? found : null;
         }
 
-        private bool Go(string text, int literal, int pos, int cutHole, int cutLength, Found found, bool[] failed)
+        private bool Go(string text, int literal, int pos, int cutHole, int cutLength, Found found, bool[] failed, Func<int, bool> allow)
         {
             int n = text.Length;
             int memo = literal * (n + 1) + pos;
@@ -107,7 +122,16 @@ namespace UnityGameTranslator.Core
             if (literal == cutHole)
             {
                 // `[^\n]{length}`
-                if (cutLength >= 1 && p + cutLength <= n && text.IndexOf('\n', p, cutLength) < 0 && Next(text, literal, p + cutLength, cutHole, cutLength, found, failed)) return true;
+                if (cutLength >= 1 && p + cutLength <= n && text.IndexOf('\n', p, cutLength) < 0 && Next(text, literal, p + cutLength, cutHole, cutLength, found, failed, allow)) return true;
+            }
+            else if (_holes[literal] == HoleKind.Closed || _holes[literal] == HoleKind.ClosedRepeated)
+            {
+                // an entry of the list, and no other text: each end it can have here, shortest first
+                var ends = new List<int>();
+                if (_holes[literal] == HoleKind.Closed) _sets[literal].EndsAt(text, p, ends); else _sets[literal].RepeatedEndsAt(text, p, ends, allow);
+                if (allow == null || allow(p))
+                    foreach (int end in ends)
+                        if ((allow == null || allow(end)) && Next(text, literal, end, cutHole, cutLength, found, failed, allow)) return true;
             }
             else
             {
@@ -115,20 +139,20 @@ namespace UnityGameTranslator.Core
                 if (kind != HoleKind.Line)
                 {
                     int slot = SlotEnd(text, p);
-                    if (slot > 0 && Next(text, literal, slot, cutHole, cutLength, found, failed)) return true;
+                    if (slot > 0 && Next(text, literal, slot, cutHole, cutLength, found, failed, allow)) return true;
                 }
                 bool lines = kind == HoleKind.SlotOrAny;
                 for (int c = p + 1; c <= n && (lines || text[c - 1] != '\n'); c++)
-                    if (Next(text, literal, c, cutHole, cutLength, found, failed)) return true;
+                    if (Next(text, literal, c, cutHole, cutLength, found, failed, allow)) return true;
             }
             failed[memo] = true;
             return false;
         }
 
-        private bool Next(string text, int literal, int end, int cutHole, int cutLength, Found found, bool[] failed)
+        private bool Next(string text, int literal, int end, int cutHole, int cutLength, Found found, bool[] failed, Func<int, bool> allow)
         {
             found.End[literal] = end;
-            return Go(text, literal + 1, end, cutHole, cutLength, found, failed);
+            return Go(text, literal + 1, end, cutHole, cutLength, found, failed, allow);
         }
 
         /// <summary>Where literal i, begun at <paramref name="pos"/>, ends; -1 when it does not match there (`^` for the first).</summary>

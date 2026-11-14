@@ -25,8 +25,8 @@ namespace UnityGameTranslator.Core.Checks
     /// </summary>
     internal static class TraceReplay
     {
-        /// <summary>Bench: only declared terms may be a piece of another line (<c>--pieces terms</c>).</summary>
-        public static bool PiecesTermsOnly;
+        /// <summary>Bench: which lines may be a piece of another — null: every one; "terms": declared terms only; "declared": a declared term or an entry of a list of the game (<c>--pieces</c>).</summary>
+        public static string PiecesRule;
         /// <summary>Bench: where to write the last answer given for each text the game wrote (<c>--answers</c>).</summary>
         public static string AnswersOut;
 
@@ -36,7 +36,6 @@ namespace UnityGameTranslator.Core.Checks
             var host = new ReplayHost { RightToLeft = false, WritesThrough = false, DebugFrame = debugFrame, KeepsUnknownWords = keepOut != null };
             var router = new TextRouter(host);
             host.Router = router;
-            if (PiecesTermsOnly) host.GameDisplay.PieceRule = entry => entry.Fields != null && entry.Fields.Term;
             var answered = new Dictionary<string, string>(StringComparer.Ordinal);
 
             var boxes = new Dictionary<long, ReplayBox>();
@@ -92,6 +91,15 @@ namespace UnityGameTranslator.Core.Checks
                     if (copy != null)
                     {
                         var file = JObject.Parse(File.ReadAllText(Path.Combine(folder, copy)));
+                        if (PiecesRule != null)
+                        {
+                            var entries = new HashSet<string>(StringComparer.Ordinal);
+                            if (PiecesRule == "declared" && file["_lists"]?["lists"] is JObject lists)
+                                foreach (var list in lists.Properties())
+                                    if (list.Value["values"] is JArray values) foreach (var v in values) entries.Add((string)v);
+                            bool termsOnly = PiecesRule == "terms";
+                            host.GameDisplay.PieceRule = (key, line) => (line.Fields != null && line.Fields.Term) || (!termsOnly && entries.Contains(key));
+                        }
                         foreach (var kv in TranslationFileEntries.ReadAll(file).Entries)
                             host.AddEntry(kv.Key, kv.Value);
                         host.FileLoaded();

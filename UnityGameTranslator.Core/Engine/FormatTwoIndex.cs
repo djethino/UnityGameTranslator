@@ -45,7 +45,8 @@ namespace UnityGameTranslator.Core
         private readonly List<ClosedTemplate> _templates = new List<ClosedTemplate>();
         private readonly List<string> _problems = new List<string>();
         private IReadOnlyList<string> _tokens = new string[0];
-        private int _terms;
+        private readonly HashSet<string> _termKeys = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _idOwner = new Dictionary<string, string>(StringComparer.Ordinal);
 
         public FormatTwoIndex(IDictionary<string, TranslationEntry> store, JToken listsSection = null)
         {
@@ -63,7 +64,7 @@ namespace UnityGameTranslator.Core
         /// </summary>
         public IReadOnlyList<string> Tokens => _tokens;
         /// <summary>How many lines carry the term mark.</summary>
-        public int TermCount => _terms;
+        public int TermCount => _termKeys.Count;
 
         /// <summary>The file entered whole (or its lists replaced): everything read again.</summary>
         public void Rebuild(JToken listsSection)
@@ -74,25 +75,23 @@ namespace UnityGameTranslator.Core
 
         public void Rebuild()
         {
-            _lists.Clear(); _templateOf.Clear(); _templates.Clear(); _problems.Clear(); _terms = 0; _tokens = new string[0];
+            _lists.Clear(); _templateOf.Clear(); _templates.Clear(); _problems.Clear(); _termKeys.Clear(); _idOwner.Clear(); _tokens = new string[0];
             ReadLists(_listsSection);
             foreach (var line in _store)
             {
-                if (line.Value?.Fields != null && line.Value.Fields.Term) _terms++;
+                if (line.Value?.Fields != null && line.Value.Fields.Term) _termKeys.Add(line.Key);
                 EnterTemplate(line.Key);
             }
-            CheckTemplates();
         }
 
         /// <summary>A line that arrived (the editor, a download, a retranslation): read as the others were.</summary>
         public void Added(string key)
         {
             if (key == null) return;
+            // a term mark changes by a person's word: this line's own state is read again, no other line is looked at
+            if (IsTerm(key)) _termKeys.Add(key); else _termKeys.Remove(key);
             if (_templateOf.ContainsKey(key)) return;
-            // a term mark changes by a person's word: the count is recounted, never adjusted
-            _terms = 0;
-            foreach (var line in _store) if (line.Value?.Fields != null && line.Value.Fields.Term) _terms++;
-            if (EnterTemplate(key)) CheckTemplates();
+            EnterTemplate(key);
         }
 
         private void ReadLists(JToken section)
@@ -156,25 +155,25 @@ namespace UnityGameTranslator.Core
 
         private bool EnterTemplate(string key)
         {
+            // most keys of a file hold no closed slot: asked for without a pattern or an allocation
+            if (key.IndexOf("[!L*", StringComparison.Ordinal) < 0) return false;
             var slots = LineMarkers.ClosedSlots(key);
             if (slots.Count == 0) return false;
             var template = new ClosedTemplate { Key = key, Id = TemplateIds.Of(key), Slots = slots };
             _templateOf[key] = template;
             _templates.Add(template);
+            // Two different templates with one identifier cannot be told apart by an entry's `use`; a slot over a list the file does not
+            // hold can match nothing. Both are said, once each, as the template is met; neither stops the reading.
+            if (_idOwner.TryGetValue(template.Id, out string other) && other != key)
+            {
+                var collision = TemplateIds.Collision(new[] { other, key });
+                _problems.Add("Template collision: " + (collision.HasValue ? collision.Value.Words : $"\"{other}\" and \"{key}\" share the identifier {template.Id}."));
+            }
+            else _idOwner[template.Id] = key;
+            foreach (var slot in slots)
+                if (!_lists.ContainsKey(slot.List))
+                    _problems.Add($"Template \"{key}\" names the list \"{slot.List}\", which the file does not hold: it matches nothing.");
             return true;
-        }
-
-        // Two different templates with one identifier cannot be told apart by an entry's `use`; a slot over a list the file does not
-        // hold can match nothing. Both are said (once each, in the order the file holds the templates), neither stops the reading.
-        private void CheckTemplates()
-        {
-            _problems.RemoveAll(p => p.StartsWith("Template ", StringComparison.Ordinal));
-            var collision = TemplateIds.Collision(_templateOf.Keys);
-            if (collision.HasValue) _problems.Add("Template collision: " + collision.Value.Words);
-            foreach (var template in _templates)
-                foreach (var slot in template.Slots)
-                    if (!_lists.ContainsKey(slot.List))
-                        _problems.Add($"Template \"{template.Key}\" names the list \"{slot.List}\", which the file does not hold: it matches nothing.");
         }
 
         public ClosedTemplate TemplateOf(string key) => key != null && _templateOf.TryGetValue(key, out var t) ? t : null;

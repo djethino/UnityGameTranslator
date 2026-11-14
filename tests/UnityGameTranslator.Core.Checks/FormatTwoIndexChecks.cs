@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityGameTranslator.Common;
 using UnityGameTranslator.Core;
@@ -186,10 +187,30 @@ namespace UnityGameTranslator.Core.Checks
         internal static int Report(string path)
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
-            var file = JObject.Parse(System.IO.File.ReadAllText(path));
-            var (index, store) = Read(file);
-            Console.WriteLine($"{store.Count} lines, format {store.Format}; {index.TermCount} terms; {index.Templates.Count} closed templates; {index.Lists.Count} lists; {index.Tokens.Count} game tokens ({string.Join(" ", index.Tokens)}); {index.Problems.Count} problem(s)");
-            foreach (string problem in index.Problems) Console.WriteLine("  PROBLEM " + problem);
+            string text = System.IO.File.ReadAllText(path);
+            GC.Collect();
+            long before = GC.GetTotalMemory(true);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var file = JObject.Parse(text);
+            double parseMs = watch.Elapsed.TotalMilliseconds;
+            watch.Restart();
+            long allocRead0 = GC.GetAllocatedBytesForCurrentThread();
+            var store = TranslationFileEntries.ReadAll(file).Entries;
+            long allocRead = GC.GetAllocatedBytesForCurrentThread() - allocRead0;
+            double readMs = watch.Elapsed.TotalMilliseconds;
+            long afterRead = GC.GetTotalMemory(true);
+            watch.Restart();
+            long allocIndex0 = GC.GetAllocatedBytesForCurrentThread();
+            var index = new FormatTwoIndex(store, file["_lists"]);
+            index.Rebuild();
+            long allocIndex = GC.GetAllocatedBytesForCurrentThread() - allocIndex0;
+            double indexMs = watch.Elapsed.TotalMilliseconds;
+            long afterIndex = GC.GetTotalMemory(true);
+            Console.WriteLine($"{store.Count} lines, format {store.Format}; {index.TermCount} terms; {index.Templates.Count} closed templates; {index.Lists.Count} lists ({index.Lists.Values.Sum(l => l.Values.Count)} entries); {index.Tokens.Count} game tokens; {index.Problems.Count} problem(s)");
+            Console.WriteLine($"file {text.Length / 1024} KB: JSON parse {parseMs:F0} ms; lines read {readMs:F0} ms, {(afterRead - before) / 1024} KB retained (with the parsed document); the index {indexMs:F0} ms ({indexMs / readMs:P0} of the lines read), {(afterIndex - afterRead) / 1024} KB retained, {allocIndex / 1024} KB allocated against {allocRead / 1024} KB for the lines read ({(double)allocIndex / allocRead:P1})");
+            foreach (string problem in index.Problems.Take(40)) Console.WriteLine("  PROBLEM " + problem);
+            if (index.Problems.Count > 40) Console.WriteLine($"  … and {index.Problems.Count - 40} more");
+            GC.KeepAlive(file); GC.KeepAlive(store);
             return index.Problems.Count == 0 ? 0 : 1;
         }
 

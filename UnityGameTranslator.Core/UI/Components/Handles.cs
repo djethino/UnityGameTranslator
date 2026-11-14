@@ -231,6 +231,17 @@ namespace UnityGameTranslator.Core.UI.Components
         /// <summary>Its name in the hierarchy — the name it was created with.</summary>
         public string Name => Object != null ? Object.name : "";
 
+        /// <summary>How wide it is on the screen now, in the canvas's units; 0 when it has no room yet (its layout has not run).</summary>
+        public float Width
+        {
+            get
+            {
+                // GetComponent, never a cast of the transform (IL2CPP answers null for a RectTransform: see Host.WantedHeight)
+                var rect = Object != null ? Object.GetComponent<RectTransform>() : null;
+                return rect != null ? rect.rect.width : 0f;
+            }
+        }
+
         /// <summary>The same thing on screen, or not. Reference identity of what draws it.</summary>
         public bool IsSameAs(Handle other) => other != null && ReferenceEquals(Object, other.Object);
     }
@@ -254,6 +265,17 @@ namespace UnityGameTranslator.Core.UI.Components
         /// hidden keeps its height and shows as an empty band — this is the answer.
         /// </summary>
         public void HideIfEmpty() { Visible = HasActiveChildren; }
+
+        /// <summary>
+        /// Ask for exactly this width, no more and no less: its own width is the layout's to give, and a piece beside it keeps what it needs.
+        /// Said by the screen that shares its width between two zones — never by a tick.
+        /// </summary>
+        public void SetWidth(float width)
+        {
+            if (_object == null) return;
+            int whole = Mathf.CeilToInt(width);
+            UIFactory.SetLayoutElement(_object, minWidth: whole, preferredWidth: whole, flexibleWidth: 0);
+        }
 
         /// <summary>Remove everything inside, before rebuilding it.</summary>
         public void Clear() { UIHelpers.DestroyChildren(_object); }
@@ -658,6 +680,19 @@ namespace UnityGameTranslator.Core.UI.Components
         {
             get => Ref?.Component != null && Ref.Component.interactable;
             set { if (Ref?.Component != null) Ref.Component.interactable = value; }
+        }
+
+        /// <summary>
+        /// How wide the words typed in it are, on one line, in the canvas's units (what the field would need not to cut them; its own inset is not
+        /// counted). ⚠ Measured by the text component, which wraps nothing here: a field of one line.
+        /// </summary>
+        public float ContentWidth
+        {
+            get
+            {
+                var text = Ref?.Component?.textComponent;
+                return text != null ? text.preferredWidth : 0f;
+            }
         }
 
         /// <summary>Typed into. InputFieldRef's own C# event — never a UnityEvent from the Core.</summary>

@@ -4,17 +4,6 @@ using UnityGameTranslator.Common;
 
 namespace UnityGameTranslator.Core
 {
-    /// <summary>What the term zone shows of a term: its words, its written forms, how many sentences cite it (read only).</summary>
-    internal sealed class TermView
-    {
-        public string Key;
-        /// <summary>False when the key is no line of the file any more: the zone says so.</summary>
-        public bool Exists;
-        public string Word;
-        public IReadOnlyList<KeyValuePair<string, string>> Forms;
-        public int UsedIn;
-    }
-
     /// <summary>
     /// What an editor row asks of the conversation of a sentence that holds links (<see cref="LineEditing"/>), said once for the
     /// panels that draw it: the preview in colour, what each passage reads, whether the links differ from the file's, the act on a
@@ -92,14 +81,18 @@ namespace UnityGameTranslator.Core
                                  IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> lists)
         {
             var lines = new List<KeyValuePair<string, TranslationLine>>();
-            TranslationLine? held = null;
             foreach (var entry in file)
-            {
-                if (entry.Value == null) continue;
-                var line = entry.Value.ToLine();
-                lines.Add(new KeyValuePair<string, TranslationLine>(entry.Key, line));
-                if (entry.Key == termKey) held = line;
-            }
+                if (entry.Value != null) lines.Add(new KeyValuePair<string, TranslationLine>(entry.Key, entry.Value.ToLine()));
+            return UsedIn(termKey, lines, lists);
+        }
+
+        /// <summary>The same count on the lines already read (what a window of a term keeps while it is open).</summary>
+        public static int UsedIn(string termKey, IReadOnlyList<KeyValuePair<string, TranslationLine>> lines,
+                                 IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> lists)
+        {
+            TranslationLine? held = null;
+            foreach (var line in lines)
+                if (line.Key == termKey) { held = line.Value; break; }
             if (!held.HasValue) return 0;
             return TermChanges.Impact(termKey, lines, lists, held).Uses.Count;
         }

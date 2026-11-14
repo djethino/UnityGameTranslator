@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using UnityGameTranslator.Common;
+
+namespace UnityGameTranslator.Core
+{
+    /// <summary>What a note under a form is, which decides how it is drawn: a problem first, then who needs the form, then what to check.</summary>
+    internal enum FormNoteKind { None, Problem, Blocked, Redo }
+
+    /// <summary>The note under a form: its words and what kind of note it is.</summary>
+    internal struct FormNote
+    {
+        public FormNoteKind Kind;
+        public string Text;
+    }
+
+    /// <summary>
+    /// The words the term zone writes in code, each the product's own (<c>common/spec/wording.json</c>, held to it by
+    /// <c>LinkDisplayChecks</c>): a number or a name written into the sentence the socle gave.
+    /// </summary>
+    internal static class EditorTermWords
+    {
+        public const string TextsWillChange = "Texts that change: {count}";
+        public const string ToReview = "To review: {count}";
+        public const string FormCited = "Used in texts: {count}. Cannot be removed.";
+        public const string FormInTemplate = "Used in a template. Cannot be removed.";
+        public const string FormToRedo = "Based on the previous translation. Check it.";
+        public const string ProblemEmptyWord = "Enter a translation.";
+        public const string ProblemEmptyForm = "Fill in each form, or remove it.";
+        public const string ProblemMarker = "Remove the term marker from the text.";
+        public const string ProblemSlotMarker = "Remove the placeholder that is not in the source text.";
+        public const string PlaceholderSequenceMissing = "{sequence} is missing or changed. Keep it exactly as in the source text.";
+        public const string PlaceholderCount = "{token}: found {found}, expected {expected}";
+        public const string PlaceholderInvented = "{token} is not in the source text";
+
+        public static string Count(string sentence, int count) => sentence.Replace("{count}", count.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>One fault of the placeholders, in the product's words.</summary>
+        public static string Say(PlaceholderFault fault)
+        {
+            switch (fault.Kind)
+            {
+                case PlaceholderFaultKind.Sequence: return PlaceholderSequenceMissing.Replace("{sequence}", fault.Sequence ?? string.Empty);
+                case PlaceholderFaultKind.Count:
+                    return PlaceholderCount.Replace("{token}", fault.Token ?? string.Empty)
+                        .Replace("{found}", fault.Found.ToString(CultureInfo.InvariantCulture))
+                        .Replace("{expected}", fault.Expected.ToString(CultureInfo.InvariantCulture));
+                default: return PlaceholderInvented.Replace("{token}", fault.Token ?? string.Empty);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A term's window as a person works in it: the socle's draft (<see cref="TermEdit"/>) with the file it reads kept, so that what
+    /// each key press asks — the problems, who needs a form, what Apply would do — is answered from what was read ONCE, when the window opened.
+    /// Pure by contract (linked by Core.Checks): the world is handed in.
+    ///
+    /// 🔴 <b>It decides nothing.</b> What is a problem, what a form is needed by, what Apply changes and writes are <see cref="TermEdit"/>'s;
+    /// this says them in the product's words (<see cref="EditorTermWords"/>) and keeps what it was asked.
+    /// </summary>
+    internal sealed class EditorTerm
+    {
+        private readonly TranslationLine _original;
+        private readonly IReadOnlyList<KeyValuePair<string, TranslationLine>> _file;
+        private readonly IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> _lists;
+        private readonly Dictionary<string, FormBlockers> _blockers = new Dictionary<string, FormBlockers>(StringComparer.Ordinal);
+        private TermEffect? _effect;
+
+        private EditorTerm(TermDraft draft, TranslationLine original, IReadOnlyList<KeyValuePair<string, TranslationLine>> file,
+                           IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> lists)
+        {
+            Draft = draft;
+            _original = original;
+            _file = file;
+            _lists = lists;
+        }
+
+        /// <summary>The window as it stands.</summary>
+        public TermDraft Draft { get; private set; }
+
+        public string Key => Draft.Key;
+
+        /// <summary>The term's window, or null when the key is no TERM of the file — no line, or a sentence — or the file is of the format 1 (a term is only a window of the format 2).</summary>
+        public static EditorTerm Open(string key, LineWorld world, IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> lists)
+        {
+            if (string.IsNullOrEmpty(key) || world == null) return null;
+            var line = world.EntryOf(key);
+            if (!line.HasValue || !line.Value.Term) return null;
+            var draft = TermEdit.Open(key, line, world.File().Format);
+            if (!draft.HasValue) return null;
+
+            var file = new List<KeyValuePair<string, TranslationLine>>(world.Lines.Count);
+            foreach (var entry in world.Lines)
+                if (entry.Value != null) file.Add(new KeyValuePair<string, TranslationLine>(entry.Key, entry.Value.ToLine()));
+            return new EditorTerm(draft.Value, line.Value, file, lists ?? new KeyValuePair<string, IReadOnlyList<string>>[0]);
+        }
+
+        // ── What the person does ──────────────────────────────────────────────────────────────
+
+        public void SetWord(string text) { Draft = TermEdit.SetWord(Draft, text); _effect = null; }
+
+        public void SetForm(string id, string text) { Draft = TermEdit.SetForm(Draft, id, text); _effect = null; }
+
+        public void AddForm() { Draft = TermEdit.AddForm(Draft); _effect = null; }
+
+        /// <summary>Removes a form, unless somebody needs it (<see cref="CanRemove"/>).</summary>
+        public bool RemoveForm(string id)
+        {
+            if (!CanRemove(id)) return false;
+            Draft = TermEdit.RemoveForm(Draft, id);
+            _effect = null;
+            return true;
+        }
+
+        // ── What the window says ──────────────────────────────────────────────────────────────
+
+        /// <summary>The N of <c>Apply (N)</c>.</summary>
+        public int Count => TermEdit.Count(Draft);
+
+        /// <summary>Apply is offered: something changed and the file would take it.</summary>
+        public bool CanApply => Count > 0 && Problem == null;
+
+        /// <summary>Why Apply cannot write what the window holds (the socle's code), or null.</summary>
+        public string Problem => TermEdit.Problem(Draft, _ => null);
+
+        /// <summary>Who needs a written form (asked once for each form: the sentences that name it cannot change under the window).</summary>
+        public FormBlockers BlockersOf(string id)
+        {
+            if (!_blockers.TryGetValue(id, out var blockers))
+                _blockers[id] = blockers = TermEdit.Blockers(Draft, id, _file);
+            return blockers;
+        }
+
+        public bool CanRemove(string id)
+        {
+            var blockers = BlockersOf(id);
+            return blockers.Sentences.Count == 0 && !blockers.Template;
+        }
+
+        /// <summary>What Apply would do to the file, said before it is applied (the socle's <see cref="TermChanges.Impact"/> on the file as it stands).</summary>
+        public TermEffect Effect
+        {
+            get
+            {
+                if (!_effect.HasValue) _effect = TermEdit.Effect(Draft, _original, _file, _lists);
+                return _effect.Value;
+            }
+        }
+
+        /// <summary>« Used in (N) »: how many texts use the term as the file stands — the number the site shows (<see cref="EditorEdit.UsedIn(string, IReadOnlyList{KeyValuePair{string, TranslationLine}}, IReadOnlyList{KeyValuePair{string, IReadOnlyList{string}}})"/>).</summary>
+        public int UsedIn => _usedIn ?? (_usedIn = EditorEdit.UsedIn(Key, _file, _lists)).Value;
+
+        private int? _usedIn;
+
+        /// <summary>« Texts that change: N », or null when none do.</summary>
+        public string TextsLine => Effect.Texts > 0 ? EditorTermWords.Count(EditorTermWords.TextsWillChange, Effect.Texts) : null;
+
+        /// <summary>« To review: N », or null when none do.</summary>
+        public string ReviewLine => Effect.Review > 0 ? EditorTermWords.Count(EditorTermWords.ToReview, Effect.Review) : null;
+
+        /// <summary>What is wrong with the word, one fact for each line, or null.</summary>
+        public string WordProblems()
+        {
+            // the word alone: a form's fault is the form's to say
+            var probe = Draft;
+            probe.Forms = new DraftForm[0];
+            string code = TermEdit.Problem(probe, _ => null);
+            switch (code)
+            {
+                case null: return null;
+                case "empty-word": return EditorTermWords.ProblemEmptyWord;
+                case "word-has-marker": return MarkerWord(Draft.Word);
+                case "word-placeholders":
+                    var lines = new StringBuilder();
+                    foreach (var fault in Placeholders.EditFaults(Draft.Key, Draft.Word))
+                    {
+                        if (lines.Length > 0) lines.Append('\n');
+                        lines.Append(EditorTermWords.Say(fault));
+                    }
+                    return lines.ToString();
+                default: return null;
+            }
+        }
+
+        /// <summary>The note under a form: a problem first, then who needs it, then what to check (the word changed under a form that was based on it).</summary>
+        public FormNote NoteOf(string id)
+        {
+            foreach (var form in Draft.Forms)
+            {
+                if (form.Id != id) continue;
+                string problem = FormProblem(form);
+                if (problem != null) return new FormNote { Kind = FormNoteKind.Problem, Text = problem };
+                break;
+            }
+
+            var blockers = BlockersOf(id);
+            if (blockers.Sentences.Count > 0 || blockers.Template)
+            {
+                string cited = blockers.Sentences.Count > 0 ? EditorTermWords.Count(EditorTermWords.FormCited, blockers.Sentences.Count) : null;
+                string text = cited == null ? EditorTermWords.FormInTemplate : blockers.Template ? cited + " " + EditorTermWords.FormInTemplate : cited;
+                return new FormNote { Kind = FormNoteKind.Blocked, Text = text };
+            }
+
+            var redo = Effect.FormsToRedo;
+            if (redo != null)
+                foreach (string redone in redo)
+                    if (redone == id) return new FormNote { Kind = FormNoteKind.Redo, Text = EditorTermWords.FormToRedo };
+            return new FormNote { Kind = FormNoteKind.None, Text = null };
+        }
+
+        private string FormProblem(DraftForm form)
+        {
+            // the form alone, beside a word that is always acceptable (the key itself): the word's fault is the word's to say
+            var probe = Draft;
+            probe.Word = Draft.Key;
+            probe.Forms = new[] { form };
+            switch (TermEdit.Problem(probe, _ => null))
+            {
+                case null: return null;
+                case "empty-form": return EditorTermWords.ProblemEmptyForm;
+                case "form-has-marker": return MarkerWord(form.Text);
+                case "form-placeholders":
+                    var lines = new StringBuilder();
+                    foreach (string token in Placeholders.Invented(Draft.Key, form.Text))
+                    {
+                        if (lines.Length > 0) lines.Append('\n');
+                        lines.Append(EditorTermWords.PlaceholderInvented.Replace("{token}", token));
+                    }
+                    return lines.ToString();
+                default: return null;
+            }
+        }
+
+        private static string MarkerWord(string text)
+            => LineMarkers.LinkNumbers(text).Count > 0 ? EditorTermWords.ProblemMarker : EditorTermWords.ProblemSlotMarker;
+
+        /// <summary>What Apply writes — the term's own line and nothing else — or null when nothing changed.</summary>
+        public TermWrite? Write() => TermEdit.Write(Draft, _original);
+    }
+}

@@ -130,6 +130,8 @@ namespace UnityGameTranslator.Core.UI.Panels
         /// A list, not a dictionary: the same text can be shown by several components at once.
         /// </summary>
         private readonly List<TextEditRowState> _pendingRetranslateRows = new List<TextEditRowState>();
+        // The rows drawn, so that a term changed can reach the sentences that cite it
+        private readonly List<TextEditRowState> _rowStates = new List<TextEditRowState>();
         /// <summary>
         /// The keys THIS panel asked about. The end of a retranslation is announced to everyone
         /// who listens — the Failures tab asks too — so an answer with no row here is only "lost"
@@ -187,6 +189,11 @@ namespace UnityGameTranslator.Core.UI.Panels
             public LabelHandle LinksPreviewLabel;
             public ButtonHandle LinkBtn, UnlinkBtn, NewTermBtn;
             public string KeptTag;
+            /// <summary>
+            /// What the field held when it last equalled the file (at the row's opening, after each write): an untouched field is one that still
+            /// holds it, and takes the new words of a term that changed (<see cref="TermApplied"/>); a field typed in keeps its text.
+            /// </summary>
+            public string LastShown;
             public Host QuestionRow;
             public LabelHandle QuestionLabel;
             public ButtonHandle AllTextsBtn, OnlyThisBtn;
@@ -263,7 +270,8 @@ namespace UnityGameTranslator.Core.UI.Panels
             _textEditList = _screen.List("TextEditScroll");
             _termHost = _screen.Host("TermHost");
             _termZone = new TermZone();
-            _termZone.CreateUI(_termHost, CloseTerm);
+            _termZone.CreateUI(_termHost, CloseTerm, TermApplied);
+            _editSplit = _screen.Host("EditSplit");
             _unfoldedList = new UnfoldedList(_textEditList, _fieldAreas);
             _textFontNoticeLabel = _screen.Label("TextFontNotice");
             _cancelBtn = _screen.Button("CancelBtn");
@@ -642,6 +650,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             _search = null;
             _statusLabel.Waiting = false;
             _pendingRetranslateRows.Clear();
+            _rowStates.Clear();
             _textRowsToBuild.Clear();
             _textRowsBuilt = 0;
             CloseTerm();
@@ -845,6 +854,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             // The scene's texts are listed at once (that walk is fast), then worked through within
             // the frame's budget (Update → StepTextSearch); rows appear as their lines are found.
             _pendingRetranslateRows.Clear();
+            _rowStates.Clear();
             _textRowsToBuild.Clear();
             _textRowsBuilt = 0;
             CloseTerm();
@@ -1299,6 +1309,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             string capturedKey = entry.originalKey;
             object capturedComponent = entry.component;
             var capturedNumbers = entry.liveNumbers;
+            _rowStates.Add(rowState);
             Reopen(rowState);
 
             var saveBtn = row.Button("SaveBtn");
@@ -1427,6 +1438,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         {
             row.Selected = -1;
             row.SelectedPlace = -1;
+            row.LastShown = row.Input?.Text;
             row.Edit = TranslatorCore.EditorOpens(row.Key) ? (LineEdit?)TranslatorCore.OpenEditorLine(row.Key) : null;
             if (row.Edit.HasValue && row.Input != null) row.Edit = LineEditing.Type(row.Edit.Value, row.Input.Text ?? "");
         }
@@ -1507,33 +1519,78 @@ namespace UnityGameTranslator.Core.UI.Panels
         // ── The term zone: to the RIGHT of the sentence, opened by a pill, closed by « Close » ──
 
         private TermZone _termZone;
-        private Host _termHost;
+        private Host _termHost, _editSplit;
         private float _widenedBy;
         private bool _listHiddenForTerm;
 
         /// <summary>
-        /// Show a term beside the sentences. The window gets wider by the zone's width when the canvas holds it; when it does not (a small
-        /// screen, one window), the list of sentences steps aside and the zone is the ONE panel visible, with its way back — never two
-        /// panels squeezed. The sentences' fields keep their text: they are hidden, not rebuilt.
+        /// Show a term beside the sentences, and share the window's width between the two (written in <c>analyse/smart-suivi-mod.md</c>, "la regle de
+        /// partage de la largeur"). The zone WANTS what its longest line needs, measured (never under the document's floor); then, in this order:
+        /// the window widens by what it wants when the canvas holds it; if the canvas holds the floor but not the want, the window takes the
+        /// canvas and the sentences give way, never under the screen's own minimum; in ONE window (its rectangle is the person's) the zone
+        /// takes what the sentences leave above their minimum; and when even the floor does not fit beside them, the list steps aside and
+        /// the zone is the ONE panel visible, with its way back. The sentences' fields keep their text: they are hidden, not rebuilt.
         /// </summary>
         private void OpenTerm(string termKey)
         {
             if (string.IsNullOrEmpty(termKey)) return;
             bool wasOpen = _termZone.Open != null;
-            _termZone.Show(_termHost, TranslatorCore.EditorTerm(termKey));
+            _termZone.Show(termKey, TranslatorCore.OpenEditorTerm(termKey));
             if (wasOpen) return;
-            _widenedBy = WidenBy(TermZoneWidth);
-            if (_widenedBy <= 0f) { _textEditList.Visible = false; _listHiddenForTerm = true; }
+
+            // the zone has to be laid out to be measured: what its lines need is read on what is on screen
+            _termHost.SettleLayout();
+            float floor = TermZoneWidth, sentences = MinWidth;
+            float want = Math.Max(floor, _termZone.WantedWidth());
+            float ceiling = UIStyles.CalculateMaxPanelWidth(CanvasSize.x);
+            float window = Rect.rect.width;
+
+            if (!SharesSectionRect)
+            {
+                float room = ceiling - window;
+                float give = room >= floor ? Math.Min(want, room) : Math.Min(want, ceiling - sentences);
+                _widenedBy = WidenBy(room >= floor ? give : room);
+                _termHost.SetWidth(give);
+            }
+            else if (window - sentences >= floor)
+            {
+                _termHost.SetWidth(Math.Max(floor, Math.Min(want, window - sentences)));
+            }
+            else
+            {
+                // not even the floor beside the sentences: the zone is alone, as wide as the row the sentences leave empty
+                _textEditList.Visible = false;
+                _listHiddenForTerm = true;
+                _termHost.SetWidth(Math.Max(floor, _editSplit.Width));
+            }
             BodySized();
         }
 
         private void CloseTerm()
         {
             if (_termZone == null || _termZone.Open == null) return;
-            _termZone.Hide(_termHost);
+            _termZone.Hide();
             if (_widenedBy > 0f) { NarrowBy(_widenedBy); _widenedBy = 0f; }
             if (_listHiddenForTerm) { _textEditList.Visible = true; _listHiddenForTerm = false; }
             BodySized();
+        }
+
+        /// <summary>
+        /// A term's line was written (<c>Apply</c> of its window): the sentences that cite it are read again. A field nobody typed in takes the
+        /// words the sentence shows now, and its conversation opens on the line as it is; a field somebody typed in keeps what was typed - the
+        /// conversation goes on from the line as it stands, and says what it makes of the words that are no longer a writing of the term.
+        /// </summary>
+        private void TermApplied(string termKey)
+        {
+            foreach (var row in _rowStates)
+            {
+                if (!TranslatorCore.EditorCites(row.Key, termKey)) continue;
+                bool untouched = string.Equals(row.Input.Text ?? "", row.LastShown ?? "", StringComparison.Ordinal);
+                string shown = TranslatorCore.GetTranslationShown(row.Key);
+                if (untouched && shown != null) row.Input.Text = shown;
+                Reopen(row);
+                RefreshRow(row);
+            }
         }
 
         /// <summary>The zone's own width, from its document (<c>TermHost</c> asks for at least this much).</summary>

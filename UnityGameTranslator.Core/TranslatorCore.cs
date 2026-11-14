@@ -4488,6 +4488,19 @@ namespace UnityGameTranslator.Core
             lock (lockObj) return TranslationCache.TryGetValue(key, out var line) && line?.Fields?.Links != null && line.Fields.Links.Count > 0;
         }
 
+        /// <summary>The sentence's links name this term (its row has words that follow the term when the term changes).</summary>
+        internal static bool EditorCites(string key, string term)
+        {
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(term)) return false;
+            lock (lockObj)
+            {
+                var links = TranslationCache.TryGetValue(key, out var line) ? line?.Fields?.Links : null;
+                if (links == null) return false;
+                foreach (var link in links) if (link.To == term) return true;
+                return false;
+            }
+        }
+
         /// <summary>The conversation of a sentence, opened on the file as it stands now.</summary>
         internal static LineEdit OpenEditorLine(string key)
         {
@@ -4510,19 +4523,47 @@ namespace UnityGameTranslator.Core
             lock (lockObj) return _termKeys.Count > 0 || (TranslationCache.TryGetValue(key, out var line) && line?.Fields?.Links != null && line.Fields.Links.Count > 0);
         }
 
-        /// <summary>What the term zone shows of a term; <see cref="TermView.Exists"/> false when the key is no line.</summary>
-        internal static TermView EditorTerm(string key)
+        /// <summary>
+        /// The window of a term, read from the file as it stands now; null when the key is no term (gone, or a sentence) or the file is of
+        /// the format 1. The window keeps what it read, so a key pressed in it does not read the file again.
+        /// </summary>
+        internal static EditorTerm OpenEditorTerm(string key)
         {
+            lock (lockObj) return EditorTerm.Open(key, WriterWorld(), Store.GameLists());
+        }
+
+        /// <summary>
+        /// <c>Apply</c> of a term's window: the term's own line, written where a correction of a sentence lands (<see cref="LineWriter.Apply"/>),
+        /// and nothing else — the sentences that cite it read the new words through their links
+        /// (<see cref="LineChangedForLinks"/> tells them). A refusal of the file says so and writes nothing.
+        /// </summary>
+        public static EditorSave SaveTermFromEditor(TermWrite write)
+        {
+            if (string.IsNullOrEmpty(write.Key)) return EditorSave.Done;
+            if (TextShaping.RtlText.ContainsPresentationForms(write.Value))
+            {
+                LogWarning("[Editor] REFUSED to save a term: the word is display-shaped text — paste the logical form (see the RTL clipboard trap).");
+                return EditorSave.Not("Not saved. This text is display-shaped. Paste the logical text instead.");
+            }
             lock (lockObj)
             {
-                var view = new TermView { Key = key, Forms = new KeyValuePair<string, string>[0] };
-                if (string.IsNullOrEmpty(key) || !TranslationCache.TryGetValue(key, out var line) || line == null) return view;
-                view.Exists = true;
-                view.Word = line.ShownOrValue;
-                if (line.Fields?.Forms != null) view.Forms = line.Fields.Forms;
-                view.UsedIn = EditorEdit.UsedIn(key, TranslationCache, Store.GameLists());
-                return view;
+                if (!TranslationCache.ContainsKey(write.Key)) return EditorSave.Not("Not saved. This term no longer exists.");
+                var writing = LineWriter.Term(write, WriterWorld());
+                if (writing.Refused != null)
+                {
+                    if (DiagnosticOnce.First("Editor.refused", write.Key + "\u0001" + writing.Refused))
+                        LogWarning($"[Editor] REFUSED to save a term: {writing.RefusedWords}");
+                    return EditorSave.Not("Not saved. The translation file does not accept this term.");
+                }
+                LineWriter.Apply(TranslationCache, write.Key, writing, write.Tag, NextOrderIndex);
+                ContentChanged();
             }
+            // the term's line changed: the sentences that read it are read again (and tell what they now show)
+            LineChangedForLinks(write.Key);
+            if (TranslationCache.TryGetValue(write.Key, out var written)) IndexTranslatedValue(write.Key, written.ShownOrValue, ownUi: false);
+            RecalculateLocalChanges();
+            SaveCache();
+            return EditorSave.Done;
         }
 
         /// <summary>

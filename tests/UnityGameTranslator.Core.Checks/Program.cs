@@ -297,6 +297,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("A sentence in clear, its terms in colour, the game's markup out", PassagePreviewChecks.Run);
             Section("A person's correction and a machine's retranslation keep a line's fields", LineWriterChecks.Run);
             Section("What a sentence that cites a term shows", LinkDisplayChecks.Run);
+            Section("The window of a term: what it says, what it lets a person do, what Apply writes", EditorTermChecks.Run);
             Section("The first letter of a text, as a capital or a small letter", CaseFirstChecks.Run);
             Section("Is this character part of a word? Four readings, compared", WordCharacterChecks.Run);
             Section("The ways a game shows a line the file writes otherwise", DisplayMatchChecks.Run);

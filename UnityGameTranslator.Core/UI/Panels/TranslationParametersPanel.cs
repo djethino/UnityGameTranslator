@@ -249,7 +249,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             _failureEditor = _screen.Host("FailureSplit");
             _failTermHost = _screen.Host("TermHost");
             _failTermZone = new Components.TermZone();
-            _failTermZone.CreateUI(_failTermHost, () => _failTermZone.Hide(_failTermHost));
+            _failTermZone.CreateUI(_failTermHost, () => _failTermZone.Hide(), null);
             _failExcludeRow = _screen.Host("FailExcludeRow");
             _failElementLabel = _screen.Label("FailElement");
             _attemptIndexLabel = _screen.Label("AttemptIndex");

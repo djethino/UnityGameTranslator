@@ -1,13 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityGameTranslator.Common;
 
 namespace UnityGameTranslator.Core.UI.Components
 {
     /// <summary>
-    /// The term zone: what a term IS, beside the sentence that cites it — to the RIGHT of it, never over it (the part
-    /// <c>screens/parts/term-zone.json</c>, instantiated into the host an editing screen leaves for it). READ ONLY here: the term's
-    /// words, its written forms, how many sentences cite it. What it writes comes with the next step.
+    /// The term zone: a term's word and its written forms, beside the sentence that cites it — to the RIGHT of it, never over it (the part
+    /// <c>screens/parts/term-zone.json</c>, instantiated into the host an editing screen leaves for it). EDITABLE: what is a problem, who
+    /// needs a form, what Apply changes and writes is the socle's (<see cref="TermEdit"/>, held by <see cref="EditorTerm"/>); this draws it
+    /// and answers the acts.
+    ///
+    /// 🔴 <b>One act writes</b>: <c>Apply (N)</c>. A key pressed, a form added or removed only changes the window; Cancel closes it and leaves
+    /// the file as it was (decided with <c>feedback_ui_apply_only</c>: a choice not applied does not survive).
     ///
     /// The zone never decides where it stands or how wide the window is: the screen that holds it does (it opens the zone, widens
     /// itself or hides the sentence's list when the canvas has no room, and goes back when the zone says <c>closeTerm</c>).
@@ -16,54 +21,214 @@ namespace UnityGameTranslator.Core.UI.Components
     {
         private static readonly ScreenDocument Part = ScreenDocument.FromEmbedded("parts/term-zone");
 
+        /// <summary>One form of the window, drawn: the row an instance of <c>FormEditRow</c> made.</summary>
+        private sealed class FormRow
+        {
+            public string Id;
+            public BuiltScreen Built;
+            public FieldHandle Input;
+            public ButtonHandle Remove;
+            public LabelHandle Note;
+        }
+
         private BuiltScreen _zone;
         private Host _forms;
-        private LabelHandle _formsCaption;
-        private LabelHandle _gone;
+        private FieldHandle _word;
+        private ButtonHandle _apply;
+        private LabelHandle _formsCaption, _gone, _wordProblems, _texts, _review, _problem;
+        private Host _hostOfZone;
         private Action _close;
+        private Action<string> _applied;
+        private EditorTerm _term;
+        private readonly List<FormRow> _rows = new List<FormRow>();
+        private bool _drawing;
 
         /// <summary>The term shown now; null when the zone is closed.</summary>
         public string Open { get; private set; }
 
+        /// <summary>The window holds a change nobody has applied: closing it loses that.</summary>
+        public bool Changed => _term != null && _term.Count > 0;
+
         /// <summary>The zone, built once into the host, hidden until a term is shown.</summary>
-        public void CreateUI(Host parent, Action close)
+        /// <param name="close">The zone says <c>closeTerm</c>: Cancel, or Apply once it has written.</param>
+        /// <param name="applied">Told the key of the term, once its line is written (the sentences that cite it show its new words).</param>
+        public void CreateUI(Host parent, Action close, Action<string> applied)
         {
+            _hostOfZone = parent;
             _close = close;
-            _zone = ScreenBuilder.Part(Part, "Zone", parent, act => act == "closeTerm" ? (Action)(() => _close?.Invoke()) : null);
+            _applied = applied;
+            _zone = ScreenBuilder.Part(Part, "Zone", parent, ActOf);
             _forms = _zone.Host("FormsHost");
             _formsCaption = _zone.Label("FormsCaption");
             _gone = _zone.Label("ZoneGone");
+            _word = _zone.Field("WordInput");
+            _apply = _zone.Button("ApplyBtn");
+            _wordProblems = _zone.Label("WordProblems");
+            _texts = _zone.Label("TextsLine");
+            _review = _zone.Label("ReviewLine");
+            _problem = _zone.Label("ZoneProblem");
+            _word.Changed += text => { if (!_drawing && _term != null) { _term.SetWord(text); Refresh(); } };
             parent.Visible = false;
         }
 
-        /// <summary>Show a term, read now from the file; a key that is no line any more says so.</summary>
-        public void Show(Host parent, TermView term)
+        private Action ActOf(string act)
         {
-            Open = term.Key;
-            _zone.Say("zoneKey", term.Key ?? string.Empty);
-            _zone.Say("zoneWord", term.Exists ? term.Word ?? string.Empty : string.Empty);
-            _zone.Say("zoneUsed", term.Exists ? term.UsedIn.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0");
-            _gone.Visible = !term.Exists;
-
-            _forms.Clear();
-            bool any = term.Exists && term.Forms != null && term.Forms.Count > 0;
-            if (any)
-                foreach (var form in term.Forms)
-                {
-                    var row = _zone.Instantiate("FormRow", _forms, _ => null);
-                    row.Say("formId", form.Key);
-                    row.Say("formText", form.Value);
-                }
-            _formsCaption.Visible = any;
-            _forms.Visible = any;
-            parent.Visible = true;
+            switch (act)
+            {
+                case "closeTerm": return () => _close?.Invoke();
+                case "addForm": return AddForm;
+                case "applyTerm": return Apply;
+                default: return null;
+            }
         }
 
-        /// <summary>Close it: hidden, no term kept.</summary>
-        public void Hide(Host parent)
+        /// <summary>
+        /// Show a term, read now from the file. A key that is no term any more (the window is null) says so, and offers nothing.
+        /// </summary>
+        public void Show(string key, EditorTerm term)
+        {
+            Open = key;
+            _term = term;
+            _gone.Visible = term == null;
+            _zone.Say("zoneKey", key ?? string.Empty);
+            _zone.Say("zoneUsed", term != null ? term.UsedIn.ToString(CultureInfo.InvariantCulture) : "0");
+            _drawing = true;
+            try { _word.Text = term != null ? term.Draft.Word : string.Empty; }
+            finally { _drawing = false; }
+            _word.Enabled = term != null;
+            RedrawForms();
+            Refresh();
+            _hostOfZone.Visible = true;
+        }
+
+        /// <summary>Close it: hidden, no term kept, nothing written.</summary>
+        public void Hide()
         {
             Open = null;
-            parent.Visible = false;
+            _term = null;
+            _hostOfZone.Visible = false;
+        }
+
+        // ── What the person does ──────────────────────────────────────────────────────────────
+
+        private void AddForm()
+        {
+            if (_term == null) return;
+            _term.AddForm();
+            RedrawForms();
+            Refresh();
+        }
+
+        private void RemoveForm(string id)
+        {
+            if (_term == null || !_term.RemoveForm(id)) return;
+            RedrawForms();
+            Refresh();
+        }
+
+        private void Apply()
+        {
+            if (_term == null || !_term.CanApply) return;
+            var write = _term.Write();
+            if (!write.HasValue) return;
+            var saved = TranslatorCore.SaveTermFromEditor(write.Value);
+            if (saved.NotSaved != null)
+            {
+                _zone.Say("zoneProblem", saved.NotSaved);
+                _problem.Visible = true;
+                return;
+            }
+            _applied?.Invoke(write.Value.Key);
+            _close?.Invoke();
+        }
+
+        // ── What the window says ──────────────────────────────────────────────────────────────
+
+        /// <summary>The rows of the forms: one for each, made again only when a form is added or removed (never while one is typed in).</summary>
+        private void RedrawForms()
+        {
+            _forms.Clear();
+            _rows.Clear();
+            bool any = _term != null && _term.Draft.Forms.Count > 0;
+            if (any)
+                foreach (var form in _term.Draft.Forms)
+                {
+                    string id = form.Id;
+                    var row = new FormRow { Id = id };
+                    row.Built = _zone.Instantiate("FormEditRow", _forms, act => act == "removeForm" ? (Action)(() => RemoveForm(id)) : null);
+                    row.Input = row.Built.Field("FormInput");
+                    row.Remove = row.Built.Button("RemoveBtn");
+                    row.Note = row.Built.Label("FormNote");
+                    row.Built.Say("formId", id);
+                    _drawing = true;
+                    try { row.Input.Text = form.Text; }
+                    finally { _drawing = false; }
+                    row.Input.Changed += text => { if (!_drawing && _term != null) { _term.SetForm(id, text); Refresh(); } };
+                    // a form somebody needs has no button that cannot succeed
+                    row.Remove.Visible = _term.CanRemove(id);
+                    _rows.Add(row);
+                }
+            _formsCaption.Visible = true;
+            _forms.Visible = any;
+        }
+
+        /// <summary>Say again what the window holds: the problems, the notes, what Apply does. Asked after each key — the window answers from what it kept.</summary>
+        private void Refresh()
+        {
+            _problem.Visible = false;
+            if (_term == null)
+            {
+                _wordProblems.Visible = false; _texts.Visible = false; _review.Visible = false;
+                _apply.Enabled = false;
+                _apply.Label = "Apply";
+                return;
+            }
+
+            string word = _term.WordProblems();
+            _zone.Say("wordProblems", word ?? string.Empty);
+            _wordProblems.Visible = word != null;
+
+            foreach (var row in _rows)
+            {
+                var note = _term.NoteOf(row.Id);
+                row.Built.Say("formNote", note.Text ?? string.Empty);
+                row.Note.Visible = note.Text != null;
+                row.Note.Tone = note.Kind == FormNoteKind.Problem ? Tone.Error : note.Kind == FormNoteKind.Blocked ? Tone.Warning : Tone.Info;
+            }
+
+            string texts = _term.TextsLine, review = _term.ReviewLine;
+            _zone.Say("textsLine", texts ?? string.Empty);
+            _texts.Visible = texts != null;
+            _zone.Say("reviewLine", review ?? string.Empty);
+            _review.Visible = review != null;
+            _zone.Say("zoneProblem", string.Empty);
+
+            // Apply (N): N is what changed; with nothing to apply it is a greyed « Apply », never a number
+            int changes = _term.Count;
+            _apply.Enabled = _term.CanApply;
+            _apply.Label = changes > 0 ? $"Apply ({changes})" : "Apply";
+        }
+
+        /// <summary>
+        /// The width the zone wants to show its longest line whole: the widest of the word and the forms, each with the room around it that the
+        /// layout gave it (measured on what is on screen, never a constant), never under the document's own floor. 0 for the floor alone —
+        /// the zone is not laid out yet, which the screen answers by keeping the floor.
+        /// </summary>
+        public float WantedWidth()
+        {
+            float zone = _zone.Root != null ? _zone.Root.Width : 0f;
+            if (zone <= 0f) return 0f;
+            float wanted = 0f;
+            // each field wants its words plus what ITS row spends beside it (a form's number and button, the card's own padding)
+            void Take(FieldHandle field)
+            {
+                float inner = field.Width;
+                if (inner <= 0f) return;
+                wanted = Math.Max(wanted, field.ContentWidth + (zone - inner));
+            }
+            Take(_word);
+            foreach (var row in _rows) Take(row.Input);
+            return wanted;
         }
     }
 }

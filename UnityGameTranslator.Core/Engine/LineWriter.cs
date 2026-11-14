@@ -188,6 +188,20 @@ namespace UnityGameTranslator.Core
             return Check(key, writing, "A", previous, world, byMachine: true);
         }
 
+        // ── A person edited a term ──────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// What <c>Apply</c> of a term's window writes (<see cref="TermEdit.Write"/>): the term's own line, its word and forms as the window holds them, its
+        /// other fields untouched — and nothing else (the sentences read the term through their link). The file asks of it what it asks of any writer
+        /// (<see cref="LineWrites"/>), on the file as it will be.
+        /// </summary>
+        public static LineWriting Term(TermWrite write, LineWorld world)
+        {
+            world.Lines.TryGetValue(write.Key, out var previous);
+            var writing = new LineWriting { Value = write.Value, Fields = LineFields.Of(write.Line), Changed = true, Tag = write.Tag };
+            return Check(write.Key, writing, write.Tag, previous, world, byMachine: false);
+        }
+
         /// <summary>
         /// Put a writing into the file's lines — the ONE place a correction lands, so a check can replay it on a format 1 file and see
         /// that it does what the in-place edit did: the same instance kept (the content hash, the readback and the router hold lines

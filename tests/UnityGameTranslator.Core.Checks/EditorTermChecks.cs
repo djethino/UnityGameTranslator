@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityGameTranslator.Common;
+
+namespace UnityGameTranslator.Core.Checks
+{
+    /// <summary>
+    /// The window of a term (Engine/EditorTerm): what it says, what it lets a person do and what Apply writes — all of it the socle's
+    /// (<see cref="TermEdit"/>), asked through the window and said in the product's words. Read on invented files and on a file of the size
+    /// of the heaviest game seen: a key press asks the window, so what one costs is held here.
+    /// </summary>
+    internal static class EditorTermChecks
+    {
+        public static void Run(Action<bool, string, string> check)
+        {
+            TheWordsAreTheSocles(check);
+            WhatTheWindowSays(check);
+            WhatApplyWrites(check);
+            WhatAFormNeededByASentenceDoes(check);
+            WhatItCosts(check);
+        }
+
+        private static TranslationEntry Line(string value, string tag, LineFields fields = null)
+            => new TranslationEntry { Value = value, Tag = tag, Fields = fields };
+
+        private static LineFields Forms(params string[] idAndText)
+        {
+            var forms = new List<KeyValuePair<string, string>>();
+            for (int i = 0; i < idAndText.Length; i += 2) forms.Add(new KeyValuePair<string, string>(idAndText[i], idAndText[i + 1]));
+            return new LineFields(true, forms, null, null, null, null, null);
+        }
+
+        private static LineFields Links(params LineLink[] links) => new LineFields(false, null, null, null, null, links, null);
+
+        private static LineLink Link(string to, string form, string was)
+            => new LineLink { To = to, Form = form, By = "A", Was = was };
+
+        private static Dictionary<string, TranslationEntry> Coins()
+        {
+            return new Dictionary<string, TranslationEntry>
+            {
+                ["Star Coin"] = Line("Pièce d'étoile", "V", Forms("f1", "pièces d'étoile", "f2", "de la pièce d'étoile")),
+                ["Not enough Star Coins!"] = Line("Pas assez de [!g*0] !", "A", Links(Link("Star Coin", "f1", "pièces d'étoile"))),
+                ["Hit [!v*0]"] = Line("Coup [!v*0]", "H", Forms()),
+                ["Play"] = Line("Jouer", "A"),
+            };
+        }
+
+        private static readonly KeyValuePair<string, IReadOnlyList<string>>[] NoLists = new KeyValuePair<string, IReadOnlyList<string>>[0];
+
+        private static EditorTerm Open(string key, Dictionary<string, TranslationEntry> lines)
+            => EditorTerm.Open(key, new LineWorld { Lines = lines }, NoLists);
+
+        private static void TheWordsAreTheSocles(Action<bool, string, string> check)
+        {
+            string path = FormatTwoIndexChecks.Find(System.IO.Path.Combine("common", "spec", "wording.json"));
+            if (path == null)
+            {
+                check(true, "the socle's wording file is not beside this repository: the term zone's words were not compared", "common/spec/wording.json");
+                return;
+            }
+            var entries = (JObject)JObject.Parse(System.IO.File.ReadAllText(path))["entries"];
+            string Text(string key) => (string)entries[key]["text"];
+            var pairs = new[]
+            {
+                ("edit.texts_will_change", EditorTermWords.TextsWillChange), ("edit.to_review", EditorTermWords.ToReview),
+                ("edit.form_cited", EditorTermWords.FormCited), ("edit.form_in_template", EditorTermWords.FormInTemplate),
+                ("edit.form_to_redo", EditorTermWords.FormToRedo), ("edit.problem_empty_word", EditorTermWords.ProblemEmptyWord),
+                ("edit.problem_empty_form", EditorTermWords.ProblemEmptyForm), ("edit.problem_marker", EditorTermWords.ProblemMarker),
+                ("edit.problem_slot_marker", EditorTermWords.ProblemSlotMarker),
+                ("placeholder.sequence_missing", EditorTermWords.PlaceholderSequenceMissing), ("placeholder.count", EditorTermWords.PlaceholderCount),
+                ("placeholder.invented", EditorTermWords.PlaceholderInvented),
+            };
+            var wrong = pairs.Where(p => Text(p.Item1) != p.Item2).Select(p => p.Item1).ToList();
+            check(wrong.Count == 0, $"the {pairs.Length} sentences the term zone writes in code are the socle's, word for word" + (wrong.Count == 0 ? "" : "; differ: " + string.Join(", ", wrong)), "spec/wording.json");
+        }
+
+        private static void WhatTheWindowSays(Action<bool, string, string> check)
+        {
+            var lines = Coins();
+            var term = Open("Star Coin", lines);
+            check(term != null && term.Draft.Word == "Pièce d'étoile" && term.Draft.Forms.Count == 2 && term.Count == 0 && !term.CanApply && term.Write() == null,
+                "the window opens on the term as the file holds it: nothing changed, Apply is not offered, nothing to write", "TermEdit.Open");
+            check(Open("Play", lines) == null && Open("Nowhere", lines) == null && Open("Pause", new Dictionary<string, TranslationEntry> { ["Pause"] = Line("Pause", "A") }) == null,
+                "a line that is no term of a file of the format 1, or no line at all, opens no window", "a term is a window of the format 2 only");
+
+            term.SetForm("f2", "de la pièce d'étoile!");
+            check(term.Count == 1 && term.CanApply && term.Problem == null && term.WordProblems() == null,
+                "changing a form is one change: Apply (1)", "TermEdit.Count");
+            term.SetForm("f2", "");
+            check(!term.CanApply && term.NoteOf("f2").Kind == FormNoteKind.Problem && term.NoteOf("f2").Text == EditorTermWords.ProblemEmptyForm && term.WordProblems() == null,
+                "an empty form says so under THAT form, not under the word, and Apply is not offered", EditorTermWords.ProblemEmptyForm);
+            term.SetForm("f2", "de la pièce [!g*0]");
+            check(term.NoteOf("f2").Text == EditorTermWords.ProblemMarker, "a term marker in a form is refused under the form", EditorTermWords.ProblemMarker);
+            term.SetForm("f2", "de la pièce [!L*kinds]");
+            check(term.NoteOf("f2").Text == EditorTermWords.ProblemSlotMarker, "a slot in a form is another sentence", EditorTermWords.ProblemSlotMarker);
+            term.SetForm("f2", "de la pièce [!v*0]");
+            check(term.NoteOf("f2").Text == EditorTermWords.PlaceholderInvented.Replace("{token}", "[!v*0]"), "a placeholder the source does not have is named", "[!v*0] is not in the source text");
+
+            var fresh = Open("Star Coin", lines);
+            fresh.SetWord("");
+            check(fresh.WordProblems() == EditorTermWords.ProblemEmptyWord && !fresh.CanApply, "an empty word is refused under the word", EditorTermWords.ProblemEmptyWord);
+            fresh.SetWord("Pièce [!g*0]");
+            check(fresh.WordProblems() == EditorTermWords.ProblemMarker, "a term marker in the word is refused under the word", EditorTermWords.ProblemMarker);
+
+            var hit = Open("Hit [!v*0]", lines);
+            hit.SetWord("Coup");
+            string said = hit.WordProblems();
+            check(said != null && said.Split('\n')[0] == EditorTermWords.PlaceholderSequenceMissing.Replace("{sequence}", "[!v*0]")
+                  && said.Contains(EditorTermWords.PlaceholderCount.Replace("{token}", "[!v*0]").Replace("{found}", "0").Replace("{expected}", "1")),
+                "a word that loses the source's placeholder says which and how many, one fact a line", said);
+            hit.SetWord("Coup fort [!v*0]");
+            check(hit.WordProblems() == null && hit.CanApply, "the word that keeps its placeholder is accepted", "TermEdit.Problem");
+
+            var added = Open("Star Coin", lines);
+            added.AddForm();
+            check(added.Count == 1 && !added.CanApply, "a form added and left empty counts as a change and is refused until it is filled", "Apply (1) is not offered");
+            string id = added.Draft.Forms.Last().Id;
+            added.SetForm(id, "pièces");
+            check(added.CanApply && added.CanRemove(id), "a form made in this window is needed by nobody and may be removed again", "TermEdit.Blockers");
+            check(added.RemoveForm(id) && added.Count == 0, "removing it brings the window back to what it was: nothing to apply", "the count is a difference from the stored line");
+        }
+
+        private static void WhatAFormNeededByASentenceDoes(Action<bool, string, string> check)
+        {
+            var lines = Coins();
+            var term = Open("Star Coin", lines);
+            var f1 = term.NoteOf("f1");
+            check(!term.CanRemove("f1") && f1.Kind == FormNoteKind.Blocked && f1.Text == EditorTermWords.Count(EditorTermWords.FormCited, 1),
+                "a form a sentence cites cannot be removed, and the note says how many", f1.Text);
+            check(!term.RemoveForm("f1") && term.Draft.Forms.Count == 2, "asking it anyway changes nothing", "the button is not offered; the door refuses too");
+            check(term.CanRemove("f2") && term.NoteOf("f2").Kind == FormNoteKind.None, "a form nobody cites carries no note and may go", "TermEdit.Blockers");
+            term.SetForm("f1", "pièces d'étoile !");
+            check(term.Effect.Texts == 1 && term.TextsLine == EditorTermWords.Count(EditorTermWords.TextsWillChange, 1) && term.ReviewLine == EditorTermWords.Count(EditorTermWords.ToReview, 1),
+                "the effect is said before Apply: one text changes, and is to be read again, when the form it cites does", term.TextsLine);
+
+            var template = new Dictionary<string, TranslationEntry>(Coins())
+            {
+                ["Star Coin"] = Line("Pièce d'étoile", "V", new LineFields(true, new[] { new KeyValuePair<string, string>("f1", "pièces d'étoile") },
+                    new[] { new KeyValuePair<string, LineUse>("kinds", new LineUse { Form = "f1" }) }, null, null, null, null)),
+            };
+            var inTemplate = Open("Star Coin", template);
+            check(inTemplate != null && !inTemplate.CanRemove("f1") && inTemplate.NoteOf("f1").Text.Contains(EditorTermWords.FormInTemplate),
+                "a form the term's own use of a template names cannot be removed either", EditorTermWords.FormInTemplate);
+        }
+
+        private static void WhatApplyWrites(Action<bool, string, string> check)
+        {
+            var lines = Coins();
+            var world = new LineWorld { Lines = lines };
+            var term = Open("Star Coin", lines);
+            term.SetForm("f2", "de la pièce d'étoile !");
+            var write = term.Write();
+            check(write.HasValue && write.Value.Tag == "V" && !write.Value.ValueChanged,
+                "a change of forms alone keeps the tag the line has, a changed word is a person's (H)", "TermEdit.Write");
+            var writing = LineWriter.Term(write.Value, world);
+            check(writing.Refused == null && writing.Terms.Count == 0 && writing.Value == "Pièce d'étoile", "the file takes it, and writes no other line", writing.Refused ?? "accepted");
+            LineWriter.Apply(lines, "Star Coin", writing, writing.Tag, () => 99);
+            check(lines["Star Coin"].Fields.Term && lines["Star Coin"].Fields.Forms.Single(f => f.Key == "f2").Value == "de la pièce d'étoile !"
+                  && lines["Star Coin"].Fields.Forms.Single(f => f.Key == "f1").Value == "pièces d'étoile" && lines["Not enough Star Coins!"].Value == "Pas assez de [!g*0] !",
+                "the line keeps its mark and its other forms, and no sentence is written", "Apply puts the writing where a correction lands");
+
+            var word = Open("Star Coin", Coins());
+            word.SetWord("Jeton");
+            check(word.Write().Value.Tag == "H" && word.Write().Value.ValueChanged, "a changed word is written as a person's", "TermEdit.Write");
+
+            // 🔴 the defect of the site's editor: a term whose word is changed, the sentence that cites it — open — still showed the OLD word
+            var cited = Coins();
+            cited["You found a Star Coin."] = Line("Vous avez trouvé une [!g*0].", "A", Links(Link("Star Coin", "0", "Pièce d'étoile")));
+            var index = new LinkIndex(Casing.UpperFirst, Casing.LowerFirst);
+            index.Rebuild(cited);
+            string before = cited["You found a Star Coin."].ShownOrValue;
+            var changing = Open("Star Coin", cited);
+            changing.SetWord("Jeton d'étoile");
+            check(changing.Effect.Texts == 1 && changing.TextsLine == EditorTermWords.Count(EditorTermWords.TextsWillChange, 1),
+                "before Apply the window says that one text changes with the word", changing.TextsLine);
+            var changingWrite = changing.Write().Value;
+            var changed = LineWriter.Term(changingWrite, new LineWorld { Lines = cited });
+            LineWriter.Apply(cited, "Star Coin", changed, changed.Tag, () => 99);
+            index.LineChanged(cited, "Star Coin");
+            check(before == "Vous avez trouvé une Pièce d'étoile." && cited["You found a Star Coin."].ShownOrValue == "Vous avez trouvé une Jeton d'étoile."
+                  && cited["You found a Star Coin."].Value == "Vous avez trouvé une [!g*0].",
+                "after Apply the sentence that cites the term shows its NEW word, and the file still holds the marker", cited["You found a Star Coin."].ShownOrValue);
+
+            // what the window refuses before the click is refused at the door as well
+            var bad = word.Write().Value;
+            bad.Value = "Jeton [!g*0]";
+            bad.Line.Value = bad.Value;
+            check(LineWriter.Term(bad, new LineWorld { Lines = Coins() }).Refused != null, "a word that holds a term marker is refused by the file even when the window did not stop it", "LineWrites");
+        }
+
+        private static void WhatItCosts(Action<bool, string, string> check)
+        {
+            var report = new System.Text.StringBuilder();
+            double worstOpen = 0, worstKey = 0; long worstKb = 0;
+            var lists = new List<KeyValuePair<string, IReadOnlyList<string>>> { new KeyValuePair<string, IReadOnlyList<string>>("kinds", new[] { "Sword", "Axe" }) };
+            foreach (int size in new[] { 20000, 118000 })
+            {
+                var big = new Dictionary<string, TranslationEntry>(size);
+                for (int i = 0; i < size - 2400; i++) big["word " + i] = Line("mot " + i, "A");
+                for (int i = 0; i < 2000; i++) big["Sentence " + i + " of [!g*0]"] = Line("Phrase " + i + " de [!g*0]", "A", Links(Link("Sword", "f1", "epees")));
+                for (int i = 0; i < 400; i++) big["Take [!L*kinds] " + i] = Line("Prendre [!L*kinds] " + i, "A");
+                big["Sword"] = Line("Epee", "V", Forms("f1", "epees", "f2", "de l'epee"));
+                GC.Collect();
+                long a0 = GC.GetAllocatedBytesForCurrentThread();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var term = EditorTerm.Open("Sword", new LineWorld { Lines = big }, lists);
+                bool blockedF1 = !term.CanRemove("f1"), freeF2 = term.CanRemove("f2");
+                double open = watch.Elapsed.TotalMilliseconds;
+                // a key press: the word changes, then what the window says is asked again
+                watch.Restart();
+                int texts = 0;
+                string typed = "Epee";
+                for (int key = 0; key < 5; key++)
+                {
+                    typed += (char)('a' + key);
+                    term.SetWord(typed);
+                    term.SetForm("f1", typed + "s");
+                    texts = term.Effect.Texts;
+                    var note = term.NoteOf("f1");
+                    var words = term.WordProblems();
+                }
+                double perKey = watch.Elapsed.TotalMilliseconds / 5;
+                long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                worstOpen = Math.Max(worstOpen, open); worstKey = Math.Max(worstKey, perKey); worstKb = Math.Max(worstKb, kb);
+                report.Append($"[{big.Count} lines] open {open:F0} ms, a key {perKey:F0} ms, {kb / 1024} MB, texts {texts}, blocked {blockedF1}/{freeF2}; ");
+                check(blockedF1 && freeF2 && texts >= 2000, $"on {big.Count} lines the window finds who needs a form and what changes ({texts} texts)", "TermEdit.Blockers and Effect");
+            }
+            check(true, "MEASURED opening the window of a term and a key pressed in it: " + report, "the click that opens the zone, then each key");
+            check(worstKb < 400 * 1024, $"opening a window and typing five keys on 118 000 lines allocates under 400 MB (worst {worstKb / 1024} MB)", "bytes, the same on every machine");
+        }
+    }
+}

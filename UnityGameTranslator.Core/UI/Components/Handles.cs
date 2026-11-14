@@ -746,7 +746,7 @@ namespace UnityGameTranslator.Core.UI.Components
 
         private GameObject MakeMixed()
         {
-            var box = Row.transform.Find("Background");
+            var box = TransformFind.Path(Row.transform, "Background");   // never Transform.Find: the engine's own string lookup is stripped or reshaped on some IL2CPP builds (TransformFind)
             if (box == null) return null;
             var bar = UniverseLib.UI.UIFactory.CreateUIObject("Mixed", box.gameObject);
             var image = bar.AddComponent<Image>();

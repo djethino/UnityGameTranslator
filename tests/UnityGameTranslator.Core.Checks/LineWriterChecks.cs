@@ -48,7 +48,49 @@ namespace UnityGameTranslator.Core.Checks
             WhenAFileIsOfTheFormat1(check);
             WhenTheMachineRetranslates(check);
             WhatTheMachineMayNotChange(check);
+            WhereTheCorrectionLands(check);
             TheDoorsUseThem(check);
+        }
+
+        // The in-place edit it replaced, replayed on a file of the format 1: what it did, this does.
+        private static void WhereTheCorrectionLands(Action<bool, string, string> check)
+        {
+            var lines = new Dictionary<string, TranslationEntry>
+            {
+                ["Play"] = new TranslationEntry { Value = "Jouer", Tag = "A", Index = 7 },
+                ["Quit"] = new TranslationEntry { Value = "Quitter", Tag = "A" },
+            };
+            var world = new LineWorld { Lines = lines };
+            var play = lines["Play"];
+            var quit = lines["Quit"];
+            long counter = 100;
+
+            var edited = LineWriter.Correct("Play", play, "Lancer", "H", world);
+            var grown = LineWriter.Apply(lines, "Play", edited, "H", () => ++counter);
+            check(ReferenceEquals(lines["Play"], play) && play.Value == "Lancer" && play.Tag == "H" && play.Index == 7 && play.Fields == null
+                  && grown.Count == 0 && counter == 100,
+                "a correction of a line of a file of the format 1 edits the very same entry: words and tag set, capture order kept, no field, nothing counted",
+                "the content hash, the read-back and the router hold lines by reference");
+
+            var noIndex = LineWriter.Correct("Quit", quit, "Sortir", "H", world);
+            LineWriter.Apply(lines, "Quit", noIndex, "H", () => ++counter);
+            check(ReferenceEquals(lines["Quit"], quit) && quit.Value == "Sortir" && quit.Index == 101 && counter == 101,
+                "a line with no capture order is given the next one, and only it", "the same defensive step as before");
+
+            var fresh = LineWriter.Correct("New", null, "Nouveau", "H", world);
+            LineWriter.Apply(lines, "New", fresh, "H", () => ++counter);
+            check(lines["New"].Value == "Nouveau" && lines["New"].Tag == "H" && lines["New"].Index == 102 && lines["New"].Fields == null && lines.Count == 3,
+                "a text the file did not hold becomes a line of its own, with the next capture order", "an editor may save a text nobody captured");
+
+            // What a person is told when the writer will not write: ONE sentence, said where the panel says its other refusals.
+            string core = FindCore();
+            string panels = Path.Combine(core, "UI", "Panels");
+            string inspector = File.ReadAllText(Path.Combine(panels, "InspectorPanel.cs")).Replace("\r\n", "\n");
+            string failures = File.ReadAllText(Path.Combine(panels, "TranslationParametersPanel.cs")).Replace("\r\n", "\n");
+            check(Regex.IsMatch(inspector, @"string notSaved = TranslatorCore\.SetTranslationFromEditor\([^;]*;\s*if \(notSaved != null\)\s*\{\s*_statusLabel\.Say\(notSaved\);")
+                  && Regex.IsMatch(failures, @"string notSaved = TranslatorCore\.SetTranslationFromEditor\([^;]*;\s*if \(notSaved != null\)\s*\{\s*_failStatus\.Say\(notSaved\);"),
+                "both panels that save a correction say a refusal in their status line and stop — never « Saved »",
+                "Inspector.Status (screens/inspector.json) and Failures.FailStatus (screens/tools.json): the lines the screens already say their other refusals in");
         }
 
         private static void WhenAPersonCorrects(Action<bool, string, string> check)

@@ -1054,7 +1054,14 @@ namespace UnityGameTranslator.Core.UI.Panels
             }
 
             // The write door settles the line (Failures.Remove inside it).
-            TranslatorCore.SetTranslationFromEditor(_failure.Key, value, "H");
+            // A refusal stays on the screen it was asked on, said in the line under the field: the failure is not settled.
+            string notSaved = TranslatorCore.SetTranslationFromEditor(_failure.Key, value, "H");
+            if (notSaved != null)
+            {
+                _failStatus.Say(notSaved);
+                _failStatus.Tone = Tone.Warning;
+                return;
+            }
             CloseFailureEditor();
             _failStatus.Say("Saved as a human translation");
             _failStatus.Tone = Tone.Success;

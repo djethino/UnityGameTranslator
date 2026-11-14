@@ -4377,9 +4377,14 @@ namespace UnityGameTranslator.Core
 
         /// <param name="answer">The answer to the question a correction may ask (words that are no known writing of a term), when the
         /// editor has asked it; null on the first call.</param>
-        public static void SetTranslationFromEditor(string key, string newValue, string tag = "H", EditAnswer? answer = null)
+        /// <returns>
+        /// Null when the line was written. Otherwise ONE sentence of interface English saying why it was not — the panel puts it
+        /// where it says the other refusals (the Inspector's <c>Status</c>, the Failures tab's <c>FailStatus</c>), and does not say
+        /// « Saved ». The door used to return nothing, and both panels said « Saved » over a refusal.
+        /// </returns>
+        public static string SetTranslationFromEditor(string key, string newValue, string tag = "H", EditAnswer? answer = null)
         {
-            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(newValue)) return;
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(newValue)) return null;
             if (string.IsNullOrEmpty(tag)) tag = "H";
 
             // A line written by hand is settled, wherever it was written from — the inspector,
@@ -4395,7 +4400,7 @@ namespace UnityGameTranslator.Core
             if (TextShaping.RtlText.ContainsPresentationForms(key))
             {
                 LogWarning($"[Editor] REFUSED to save: the key is in presentation forms (display output, not a source text): '{(key.Length > 40 ? key.Substring(0, 40) + "…" : key)}'");
-                return;
+                return "Not saved: the original text is display output, not a source text.";
             }
             // Same door, VALUE side: shaped text in a value writes presentation forms into the
             // shared file (D8) — it is almost always the RTL clipboard trap (a paste carrying the
@@ -4404,7 +4409,7 @@ namespace UnityGameTranslator.Core
             if (TextShaping.RtlText.ContainsPresentationForms(newValue))
             {
                 LogWarning("[Editor] REFUSED to save: the value is display-shaped text — paste the logical form (see the RTL clipboard trap).");
-                return;
+                return "Not saved: this text is display-shaped. Paste the logical text instead.";
             }
 
             // 🔴 The editors only ever show the GAME's lines — the in-game inspector skips our own
@@ -4415,7 +4420,7 @@ namespace UnityGameTranslator.Core
             {
                 LogWarning($"[Editor] REFUSED to save: '{(key.Length > 40 ? key.Substring(0, 40) + "…" : key)}' "
                            + $"belongs to the mod's interface ({ModUi.FileName}), not to this game's translation.");
-                return;
+                return "Not saved: this text belongs to the mod's interface, not to the game.";
             }
 
             // 🔴 The line is rebuilt by the writer (Engine/LineWriter.Correct), never edited in place: a sentence that holds links
@@ -4431,36 +4436,16 @@ namespace UnityGameTranslator.Core
                 {
                     if (DiagnosticOnce.First("Editor.refused", key + "\u0001" + writing.Refused))
                         LogWarning($"[Editor] REFUSED to save: {writing.RefusedWords}");
-                    return;
+                    return writing.Refused == LineWriter.NeedsAnswer
+                        ? "Not saved: this text holds a linked term, and editing those is not available yet."
+                        : "Not saved: the translation file would not accept this text.";
                 }
-                if (existing != null && !writing.Changed && existing.Tag == tag) return;
 
-                if (existing != null)
-                {
-                    existing.Value = writing.Value;
-                    existing.Fields = writing.Fields;
-                    existing.Tag = tag;
-                    // Editing never changes the capture order; only entries that
-                    // somehow have no index yet get one (defensive — LoadCache
-                    // backfills everything)
-                    if (!existing.Index.HasValue)
-                    {
-                        existing.Index = NextOrderIndex();
-                    }
-                }
-                else
-                {
-                    TranslationCache[key] = new TranslationEntry { Value = writing.Value, Tag = tag, Fields = writing.Fields, Index = NextOrderIndex() };
-                }
-                // The forms a person added to terms: those lines grew, and what reads them must be told.
-                foreach (var term in writing.Terms)
-                {
-                    TranslationCache[term.Key].Fields = term.Value;
-                    (grownTerms ?? (grownTerms = new List<string>())).Add(term.Key);
-                }
+                // The writing lands where the in-place edit used to (LineWriter.Apply, replayed by the checks on a format 1 file).
+                grownTerms = LineWriter.Apply(TranslationCache, key, writing, tag, NextOrderIndex);
                 ContentChanged();
             }
-            if (grownTerms != null) foreach (string term in grownTerms) LineChangedForLinks(term);
+            foreach (string term in grownTerms) LineChangedForLinks(term);
 
             // Reverse cache sync so the new value isn't detected as untranslated text. The GAME's:
             // this door only ever writes the game's lines (it refuses an interface key above).
@@ -4472,6 +4457,7 @@ namespace UnityGameTranslator.Core
 
             RecalculateLocalChanges();
             SaveCache();
+            return null;
         }
 
         /// <summary>

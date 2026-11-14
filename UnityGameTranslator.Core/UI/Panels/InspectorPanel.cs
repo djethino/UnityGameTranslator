@@ -1291,7 +1291,15 @@ namespace UnityGameTranslator.Core.UI.Panels
                              && string.Equals(newValue, rowState.AiProposal, StringComparison.Ordinal)
                     ? "A" : "H";
 
-                TranslatorCore.SetTranslationFromEditor(capturedKey, newValue, tag);
+                // 🔴 A refusal is SAID where the other refusals are (the Status line), and nothing else happens: no write to the
+                // component, no « Saved! », no new tag on the row. The door used to return nothing, and this said « Saved! » over it.
+                string notSaved = TranslatorCore.SetTranslationFromEditor(capturedKey, newValue, tag);
+                if (notSaved != null)
+                {
+                    _statusLabel.Say(notSaved);
+                    _statusLabel.Tone = Tone.Warning;
+                    return;
+                }
 
                 // Apply immediately to the component, with the live numbers re-injected.
                 // ⚠ TextTargets, not TypeHelper: the latter is the uGUI answer and does nothing

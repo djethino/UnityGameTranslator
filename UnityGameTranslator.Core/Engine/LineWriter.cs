@@ -183,6 +183,36 @@ namespace UnityGameTranslator.Core
             return Check(key, writing, "A", previous, world, byMachine: true);
         }
 
+        /// <summary>
+        /// Put a writing into the file's lines — the ONE place a correction lands, so a check can replay it on a format 1 file and see
+        /// that it does what the in-place edit did: the same instance kept (the content hash, the readback and the router hold lines
+        /// by reference), the tag set, a capture order given only to a line that has none, a line that does not exist created.
+        /// </summary>
+        /// <param name="nextIndex">The capture order to give a line that has none (the caller's counter).</param>
+        /// <returns>The keys of the terms whose line grew: what reads them must be told.</returns>
+        public static List<string> Apply(IDictionary<string, TranslationEntry> lines, string key, LineWriting writing, string tag, Func<long> nextIndex)
+        {
+            if (lines.TryGetValue(key, out var existing))
+            {
+                existing.Value = writing.Value;
+                existing.Fields = writing.Fields;
+                existing.Tag = tag;
+                // Editing never changes the capture order; only entries that somehow have no index yet get one.
+                if (!existing.Index.HasValue) existing.Index = nextIndex();
+            }
+            else
+            {
+                lines[key] = new TranslationEntry { Value = writing.Value, Tag = tag, Fields = writing.Fields, Index = nextIndex() };
+            }
+            List<string> grown = null;
+            foreach (var term in writing.Terms)
+            {
+                lines[term.Key].Fields = term.Value;
+                (grown ?? (grown = new List<string>())).Add(term.Key);
+            }
+            return grown ?? new List<string>();
+        }
+
         // ── What any writer owes the file ───────────────────────────────────────────────────────
 
         private static LineWriting Check(string key, LineWriting writing, string tag, TranslationEntry previous, LineWorld world, bool byMachine)

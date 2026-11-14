@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 
@@ -21,6 +22,8 @@ namespace UnityGameTranslator.Core.Checks
             WhatIsNotAnswered(check);
             TheBeginningOfALongerText(check);
             WhatACounterKeeps(check);
+            WhatTheHoledRungCosts(check);
+            TheSearchIsTheEnginesMatch(check);
             TheDoorsTellTheIndex(check);
             WhatItCosts(check);
         }
@@ -248,6 +251,118 @@ namespace UnityGameTranslator.Core.Checks
                 $"with a tenth of the lines carrying tags and a slot, the indexes allocate no more than the read does (ratchet): {taggedMb} MB against {taggedReadMb} MB",
                 "the target is half of the read's; this holds what is, so a new rung cannot make a tag-heavy file worse unnoticed");
         }
+
+        // The redress rung with holes builds one pattern per key it tries, once, and keeps it. A game whose lines share a first
+        // word (a hundred thousand lines: « Gain … », « Deal … ») makes a text try every key that begins so — measured here with
+        // 3 000 keys that all begin alike, on the first text that tries them all, then on another one.
+        private static void WhatTheHoledRungCosts(Action<bool, string, string> check)
+        {
+            const int same = 3000;
+            var store = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 50000; i++) store["w" + i] = Line("t" + i);
+            for (int i = 0; i < same; i++)
+                store["Gain [!v*0] <b>w" + i + "</b> now"] = Line("Gagner [!v*0] <b>w" + i + "</b> maintenant");
+            var display = new DisplayMatch(store);
+            GC.Collect();
+            long held0 = GC.GetTotalMemory(true);
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string first = display.ByRedressHoles("Gain <color=#FFFFFF>[!v*0]</color> zz yy");
+            double firstMs = watch.Elapsed.TotalMilliseconds;
+            long firstKb = (GC.GetAllocatedBytesForCurrentThread() - alloc0) / 1024;
+            GC.Collect();
+            long retainedKb = (GC.GetTotalMemory(true) - held0) / 1024;
+            watch.Restart();
+            string second = display.ByRedressHoles("Gain <color=#FFFFFF>[!v*0]</color> qq rr");
+            double secondMs = watch.Elapsed.TotalMilliseconds;
+            check(first == null && second == null,
+                $"MEASURED: a text that tries {same} keys beginning alike — first time {firstMs:F0} ms and {firstKb} KB allocated, {retainedKb} KB RETAINED by their patterns; another such text {secondMs:F1} ms",
+                "one pattern per key tried, built once and kept: what a first text of a scene costs in a file whose lines begin alike");
+
+            // …and the other cost of a pattern: backtracking. A key with six holes and short literals (` - `), against a text of
+            // a hundred and fifty characters made of such literals that ends otherwise: the pattern tries every way to cut it.
+            var hard = new Dictionary<string, TranslationEntry>
+            {
+                ["Log [!v*0] - [!v*1] - [!v*2] - [!v*3] - [!v*4] - [!v*5] - <b>end</b>"] = Line("Journal [!v*0] - [!v*1] - [!v*2] - [!v*3] - [!v*4] - [!v*5] - <b>fin</b>"),
+            };
+            var hardDisplay = new DisplayMatch(hard);
+            string text = "Log " + string.Join(" - ", Enumerable.Repeat("ab", 40)) + " - <color=#FFFFFF>stop</color>";
+            watch.Restart();
+            string hardAnswer = hardDisplay.ByRedressHoles(text);
+            double hardMs = watch.Elapsed.TotalMilliseconds;
+            check(hardAnswer == null,
+                $"MEASURED: six holes between short literals against a text of {text.Length} characters that does not end right: {hardMs:F1} ms",
+                "the pattern engine backtracks over every way of cutting the text at each hole");
+        }
+
+        // The search that replaced the pattern engine for the redress-with-holes rung finds the engine's own match: the same
+        // spans, or both find none — on patterns and texts drawn at random from a small alphabet of the things that make a pattern
+        // ambiguous (short literals met many times, slots, brackets, asterisks, line breaks). The engine is built here from the
+        // recipe the rung used before: that is the reference, and it is not in the mod any more.
+        private static void TheSearchIsTheEnginesMatch(Action<bool, string, string> check)
+        {
+            var random = new Random(20261114);
+            string[] literals = { "", " - ", "-", " ", "a", "ab", "[", "]", "*", "x ", "\n" };
+            string[] pieces = { "a", "ab", " - ", "-", " ", "[", "]", "*", "[!v*0]", "[!v*12]", "word", "*word*", "x ", "\n", "b" };
+            int trials = 4000, matched = 0, differ = 0;
+            string first = null;
+            for (int t = 0; t < trials; t++)
+            {
+                int holes = random.Next(0, 4);
+                var lits = new List<string>(); var kinds = new List<RedressPattern.HoleKind>(); var words = new List<string>();
+                var rx = new System.Text.StringBuilder("^");
+                for (int i = 0; i < holes; i++)
+                {
+                    string lit = literals[random.Next(literals.Length)];
+                    lits.Add(lit); rx.Append(Regex.Escape(lit));
+                    var kind = (RedressPattern.HoleKind)random.Next(3);
+                    kinds.Add(kind); words.Add(kind == RedressPattern.HoleKind.Keyword ? "word" : null);
+                    const string value = @"\[!v\*[0-9]+\]|[^\n]+?";
+                    string n = i.ToString();
+                    if (kind == RedressPattern.HoleKind.Keyword) rx.Append("(?<v" + n + ">(?<s" + n + ">\\*?)word\\k<s" + n + ">)");
+                    else if (kind == RedressPattern.HoleKind.Bracketed) rx.Append("(?:\\[(?<v" + n + ">" + value + ")\\]|(?<c" + n + ">" + value + "))");
+                    else rx.Append("(?<v" + n + ">" + value + ")");
+                }
+                string last = literals[random.Next(literals.Length)];
+                lits.Add(last); rx.Append(Regex.Escape(last)).Append('$');
+                var engine = new Regex(rx.ToString());
+                var search = new RedressPattern(lits, kinds, words);
+
+                var text = new System.Text.StringBuilder();
+                int length = random.Next(0, 9);
+                for (int k = 0; k < length; k++) text.Append(pieces[random.Next(pieces.Length)]);
+                string subject = text.ToString();
+                // half of the texts are made to fit: the pattern's own literals around pieces
+                if (random.Next(2) == 0)
+                {
+                    text.Clear();
+                    for (int i = 0; i < holes; i++) text.Append(lits[i]).Append(pieces[random.Next(pieces.Length)]);
+                    text.Append(last);
+                    subject = text.ToString();
+                }
+
+                var m = engine.Match(subject);
+                var f = search.Find(subject);
+                bool same = m.Success == (f != null);
+                if (same && m.Success)
+                {
+                    matched++;
+                    for (int i = 0; i < holes && same; i++)
+                    {
+                        var kept = m.Groups["v" + i];
+                        var g = kept.Success ? kept : m.Groups["c" + i];
+                        same = g.Index == f.Start[i] && g.Index + g.Length == f.End[i] && (kind(kinds[i]) != 2 || m.Groups["s" + i].Value == f.Stars[i])
+                               && (kinds[i] != RedressPattern.HoleKind.Bracketed || f.Taken[i] == !kept.Success);
+                    }
+                }
+                if (!same) { differ++; first = first ?? "pattern " + rx + " text " + subject.Replace("\n", "\\n"); }
+            }
+            check(differ == 0 && matched > 300,
+                $"the search finds the engine's own match on {trials} random patterns and texts ({matched} of them match)" + (differ == 0 ? "" : $"; {differ} differ, the first: {first}"),
+                "the same spans, the same shown asterisks, the same brackets taken: or the answers of the rung would move");
+        }
+
+        private static int kind(RedressPattern.HoleKind k) => k == RedressPattern.HoleKind.Keyword ? 2 : (int)k;
 
         // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.
         // The cut kept for it is under its SHAPE — the numbers lifted into slots, the key's own form — so a thousand values are

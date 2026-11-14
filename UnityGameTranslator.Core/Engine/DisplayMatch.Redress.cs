@@ -43,7 +43,7 @@ namespace UnityGameTranslator.Core
         private readonly Dictionary<int, Dictionary<string, List<string>>> _holedBySuffix = new Dictionary<int, Dictionary<string, List<string>>>();
         private int[] _holedPrefixLengths = new int[0], _holedSuffixLengths = new int[0];
         private bool _holedLengthsStale;
-        private readonly Dictionary<string, Regex> _holedPattern = new Dictionary<string, Regex>(StringComparer.Ordinal);
+        private readonly Dictionary<string, RedressPattern> _holedPattern = new Dictionary<string, RedressPattern>(StringComparer.Ordinal);
 
         // What each rung answered for a text, kept by shape (ShapedMemo). Forgotten at the events that forget the cuts.
         private readonly ShapedMemo<string> _redressMemo = new ShapedMemo<string>();
@@ -58,7 +58,7 @@ namespace UnityGameTranslator.Core
         /// `&lt;UNIT&gt;[!v*2]|[!v*3]&lt;/UNIT&gt;`, which the game replaces by a name); or a keyword between asterisks
         /// (`w`: `*Word*`, which the game dresses — shown with its asterisks or without both).
         /// </summary>
-        private static readonly Regex PlainHole = new Regex(@"\[((?:\[!v\*[0-9]+\])+)\]|\[!v\*[0-9]+\]|(?<e><(?<en>[^<>/=\s]+)[^<>]*>[^<>]*</\k<en>>)|\*(?<w>[^*{}\[\]\n<>]+)\*", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex PlainHole = new Regex(@"\[((?:\[!v\*[0-9]+\])+)\]|\[!v\*[0-9]+\]|(?<e><(?<en>[^<>/= \t\r\n\f\v]+)[^<>]*>[^<>]*</\k<en>>)|\*(?<w>[^*{}\[\]\n<>]+)\*", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>A slot of the mod other than a number's (`[!L*…]`, `[!T*…]`, `[!STR*…]`): the token rung's.</summary>
         private static readonly Regex OtherOwnSlot = new Regex(@"\[!(?!v\*)[A-Za-z]+\*", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -328,27 +328,23 @@ namespace UnityGameTranslator.Core
             if (tRuns.Count != keyRuns.Count) return null;
             for (int i = 0; i < tRuns.Count; i++) if (tRuns[i].Tags != keyRuns[i].Tags) return null;
             var kHoles = PlainHole.Matches(kPlain).Cast<Match>().ToList();
-            if (!_holedPattern.TryGetValue(key, out var rx))
+            if (!_holedPattern.TryGetValue(key, out var pattern))
             {
-                var sb = new StringBuilder("^");
+                // the key's text cut at its holes: the literals between them, and what each hole takes (RedressPattern)
+                var literals = new List<string>(); var kinds = new List<RedressPattern.HoleKind>(); var words = new List<string>();
                 int from = 0;
-                for (int i = 0; i < kHoles.Count; i++)
+                foreach (var h in kHoles)
                 {
-                    var h = kHoles[i];
-                    sb.Append(Regex.Escape(kPlain.Substring(from, h.Index - from)));
-                    const string value = @"\[!v\*[0-9]+\]|[^\n]+?";
-                    string n = i.ToString(CultureInfo.InvariantCulture);
-                    // a keyword: the word itself, its asterisks both kept or both gone
-                    if (h.Groups["w"].Success) sb.Append("(?<v").Append(n).Append(">(?<s").Append(n).Append(">\\*?)").Append(Regex.Escape(h.Groups["w"].Value)).Append("\\k<s").Append(n).Append(">)");
-                    else if (h.Groups[1].Success) sb.Append("(?:\\[(?<v").Append(i).Append('>').Append(value).Append(")\\]|(?<c").Append(i).Append('>').Append(value).Append("))");
-                    else sb.Append("(?<v").Append(i).Append('>').Append(value).Append(')');
+                    literals.Add(kPlain.Substring(from, h.Index - from));
+                    kinds.Add(h.Groups["w"].Success ? RedressPattern.HoleKind.Keyword : h.Groups[1].Success ? RedressPattern.HoleKind.Bracketed : RedressPattern.HoleKind.Value);
+                    words.Add(h.Groups["w"].Success ? h.Groups["w"].Value : null);
                     from = h.Index + h.Length;
                 }
-                sb.Append(Regex.Escape(kPlain.Substring(from))).Append('$');
-                _holedPattern[key] = rx = new Regex(sb.ToString(), RegexOptions.CultureInvariant);
+                literals.Add(kPlain.Substring(from));
+                _holedPattern[key] = pattern = new RedressPattern(literals, kinds, words);
             }
-            var m = rx.Match(plain);
-            if (!m.Success) return null;
+            var m = pattern.Find(plain);
+            if (m == null) return null;
             // each slot: its number, where its value stands in the shown text, whether the game took its brackets
             int count = kHoles.Count;
             var number = new string[count]; var taken = new bool[count]; var valueAt = new int[count]; var valueEnd = new int[count];
@@ -359,21 +355,19 @@ namespace UnityGameTranslator.Core
             {
                 var h = kHoles[i];
                 number[i] = kIds[i];
-                var kept = m.Groups["v" + i.ToString(CultureInfo.InvariantCulture)];
-                var g = kept.Success ? kept : m.Groups["c" + i.ToString(CultureInfo.InvariantCulture)];
-                taken[i] = !kept.Success;
-                valueAt[i] = g.Index; valueEnd[i] = g.Index + g.Length;
+                taken[i] = m.Taken[i];
+                valueAt[i] = m.Start[i]; valueEnd[i] = m.End[i];
                 if (h.Groups["w"].Success)
                 {
                     // its value is the translation's keyword of the same rank, given below
-                    starOf[number[i]] = m.Groups["s" + i.ToString(CultureInfo.InvariantCulture)].Value;
+                    starOf[number[i]] = m.Stars[i];
                     takenOf[number[i]] = false;
                     int w0 = valueAt[i], w1 = valueEnd[i];
                     if (shownRuns.Exists(r => r.At > w0 && r.At < w1)) return null;
                     continue;
                 }
                 // a slot of the line, given back; a line the store knows, translated — nothing else
-                string shown = g.Value;
+                string shown = plain.Substring(valueAt[i], valueEnd[i] - valueAt[i]);
                 string value = IsSlot(shown) || IsVariableSlot(shown) ? shown
                     : Answering(shown, out var own) ? own.ShownOrValue
                     : EdgedLine(shown, out var edged) ? edged : null;

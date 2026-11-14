@@ -4400,7 +4400,7 @@ namespace UnityGameTranslator.Core
             if (TextShaping.RtlText.ContainsPresentationForms(key))
             {
                 LogWarning($"[Editor] REFUSED to save: the key is in presentation forms (display output, not a source text): '{(key.Length > 40 ? key.Substring(0, 40) + "…" : key)}'");
-                return "Not saved: the original text is display output, not a source text.";
+                return "Not saved. The original text is display output, not a source text.";
             }
             // Same door, VALUE side: shaped text in a value writes presentation forms into the
             // shared file (D8) — it is almost always the RTL clipboard trap (a paste carrying the
@@ -4409,7 +4409,7 @@ namespace UnityGameTranslator.Core
             if (TextShaping.RtlText.ContainsPresentationForms(newValue))
             {
                 LogWarning("[Editor] REFUSED to save: the value is display-shaped text — paste the logical form (see the RTL clipboard trap).");
-                return "Not saved: this text is display-shaped. Paste the logical text instead.";
+                return "Not saved. This text is display-shaped. Paste the logical text instead.";
             }
 
             // 🔴 The editors only ever show the GAME's lines — the in-game inspector skips our own
@@ -4420,7 +4420,7 @@ namespace UnityGameTranslator.Core
             {
                 LogWarning($"[Editor] REFUSED to save: '{(key.Length > 40 ? key.Substring(0, 40) + "…" : key)}' "
                            + $"belongs to the mod's interface ({ModUi.FileName}), not to this game's translation.");
-                return "Not saved: this text belongs to the mod's interface, not to the game.";
+                return "Not saved. This text belongs to the mod's interface, not to the game.";
             }
 
             // 🔴 The line is rebuilt by the writer (Engine/LineWriter.Correct), never edited in place: a sentence that holds links
@@ -4437,8 +4437,8 @@ namespace UnityGameTranslator.Core
                     if (DiagnosticOnce.First("Editor.refused", key + "\u0001" + writing.Refused))
                         LogWarning($"[Editor] REFUSED to save: {writing.RefusedWords}");
                     return writing.Refused == LineWriter.NeedsAnswer
-                        ? "Not saved: this text holds a linked term, and editing those is not available yet."
-                        : "Not saved: the translation file would not accept this text.";
+                        ? "Not saved. This text has a linked term. Editing linked terms is not available yet."
+                        : "Not saved. The translation file does not accept this text.";
                 }
 
                 // The writing lands where the in-place edit used to (LineWriter.Apply, replayed by the checks on a format 1 file).

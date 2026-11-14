@@ -121,6 +121,9 @@ namespace UnityGameTranslator.Core
             }
         }
 
+        /// <summary>Bench only (see EnterComposed): null means every usable entry may be a piece. Set before the file is entered.</summary>
+        internal Func<TranslationEntry, bool> PieceRule;
+
         private void EnterComposed(string key, List<string> tags)
         {
             ForgetCuts();
@@ -139,6 +142,10 @@ namespace UnityGameTranslator.Core
                 if (bits != 0) _spacingOf[key] = bits;
                 _toTarget += a; _toSource += b; _keysSpaced += ks; _valuesSpaced += vs;
             }
+
+            // BENCH SWITCH, off (null) in the game: which entries may be a piece of another line. The replay sets it to measure a rule
+            // (analyse/smart-suivi-mod.md, "Les morceaux d'une ligne composée"); nothing in the Core sets it.
+            if (PieceRule != null && !PieceRule(entry)) return;
 
             // A piece is an entry with a letter and no tag of its own (its tags are the line's glue) — or the inside of an
             // entry wrapped whole in tags, its translation wrapped the same way: `<size=[!v*0]>道路 [!v*1]级</size>` gives

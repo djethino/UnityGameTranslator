@@ -182,6 +182,17 @@ namespace UnityGameTranslator.Core.Checks
             check(index.Problems.Count == 0 && index.Templates.Count == 0, "a file with links and no list has no template and nothing to say", "links are another reading (LinkReading)");
         }
 
+        /// <summary>`format2 <file>`: the index of a real file, said — never written to.</summary>
+        internal static int Report(string path)
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            var file = JObject.Parse(System.IO.File.ReadAllText(path));
+            var (index, store) = Read(file);
+            Console.WriteLine($"{store.Count} lines, format {store.Format}; {index.TermCount} terms; {index.Templates.Count} closed templates; {index.Lists.Count} lists; {index.Tokens.Count} game tokens ({string.Join(" ", index.Tokens)}); {index.Problems.Count} problem(s)");
+            foreach (string problem in index.Problems) Console.WriteLine("  PROBLEM " + problem);
+            return index.Problems.Count == 0 ? 0 : 1;
+        }
+
         private static string Find(string relative)
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);

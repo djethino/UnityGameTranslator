@@ -57,6 +57,11 @@ namespace UnityGameTranslator.Core.Checks
                 return 0;
             }
 
+            // `dotnet run -- format2 <translations.json>` — what a file of the format 2 says, as the display reads it (FormatTwoIndex):
+            // counts, and every problem it names. Read only.
+            if (args.Length >= 2 && args[0] == "format2")
+                return FormatTwoIndexChecks.Report(args[1]);
+
             // Where the silent catches are, in the Core and the adapters.
             if (args.Length >= 1 && args[0] == "silent-list")
                 return SilentCatchChecks.List(args.Length >= 2 ? args[1] : null);
@@ -77,6 +82,12 @@ namespace UnityGameTranslator.Core.Checks
                 // when the criterion says it reads better; the lines are written there and judged by each candidate criterion
                 int keepAt = Array.IndexOf(args, "--keep");
                 string keepOut = keepAt > 0 && keepAt + 1 < args.Length ? args[keepAt + 1] : null;
+                // `--pieces terms`: only the lines the file declares terms may be a piece of another line (bench; the Core never sets it);
+                // `--answers <out.json>`: what the router answered for each text the game wrote, the last answer of each.
+                int piecesAt = Array.IndexOf(args, "--pieces");
+                TraceReplay.PiecesTermsOnly = piecesAt > 0 && piecesAt + 1 < args.Length && args[piecesAt + 1] == "terms";
+                int answersAt = Array.IndexOf(args, "--answers");
+                TraceReplay.AnswersOut = answersAt > 0 && answersAt + 1 < args.Length ? args[answersAt + 1] : null;
                 return TraceReplay.Run(args[1], maxDiffs, debugFrame, sweepEvery, keepOut);
             }
 

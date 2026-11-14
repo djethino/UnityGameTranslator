@@ -25,12 +25,19 @@ namespace UnityGameTranslator.Core.Checks
     /// </summary>
     internal static class TraceReplay
     {
+        /// <summary>Bench: only declared terms may be a piece of another line (<c>--pieces terms</c>).</summary>
+        public static bool PiecesTermsOnly;
+        /// <summary>Bench: where to write the last answer given for each text the game wrote (<c>--answers</c>).</summary>
+        public static string AnswersOut;
+
         public static int Run(string tracePath, int maxDiffs, int debugFrame, int sweepEvery, string keepOut = null)
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             var host = new ReplayHost { RightToLeft = false, WritesThrough = false, DebugFrame = debugFrame, KeepsUnknownWords = keepOut != null };
             var router = new TextRouter(host);
             host.Router = router;
+            if (PiecesTermsOnly) host.GameDisplay.PieceRule = entry => entry.Fields != null && entry.Fields.Term;
+            var answered = new Dictionary<string, string>(StringComparer.Ordinal);
 
             var boxes = new Dictionary<long, ReplayBox>();
             ReplayBox BoxOf(long cid)
@@ -150,6 +157,7 @@ namespace UnityGameTranslator.Core.Checks
                         int queuedBefore = host.Queued.Count;
                         string previous = box.Shown;
                         string replayed = host.GameWrites(box, (string)o["in"]);
+                        answered[(string)o["in"]] = replayed;
                         if (f == debugFrame)
                             Console.WriteLine($"  WRITE comp={box.Id} [{Clip((string)o["in"])}] -> [{Clip(replayed)}]");
                         for (int i = queuedBefore; i < host.Queued.Count; i++)
@@ -204,6 +212,13 @@ namespace UnityGameTranslator.Core.Checks
                 Console.WriteLine($"kept cuts: {kept} at the end, {freed / 1024} KB retained; growth by writes: {string.Join(", ", cutsAt)}");
             }
             if (keepOut != null) KeepReport(host, keepOut);
+            if (AnswersOut != null)
+            {
+                var all = new JObject();
+                foreach (var kv in answered) all[kv.Key] = kv.Value;
+                File.WriteAllText(AnswersOut, all.ToString());
+                Console.WriteLine($"{answered.Count} distinct text(s) the game wrote, answered -> {AnswersOut}");
+            }
             Console.WriteLine($"{writes} writes replayed, {shown} presented forms, {diffs} answered differently, {heldDiffs} held a text the replay did not expect");
             return diffs == 0 ? 0 : 1;
         }

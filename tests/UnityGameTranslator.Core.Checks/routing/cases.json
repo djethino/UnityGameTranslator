@@ -1586,6 +1586,50 @@
         { "f": 30, "t": 0.6, "tick": true, "shows": "Zed, good morning" }
       ],
       "queued": [ "Zed, good morning" ]
+    },
+    {
+      "id": "keep/a-template-slot-keeps-a-word-no-entry-knows",
+      "why": "F2: nothing translating, a slot of the template keeps ONE unknown word as shown (`Zed`, `ax`, in no file) — the sentence translated, rather than all of it in the source language. The template says the order of the sentence",
+      "keepsUnknownWords": true,
+      "file": { "[!v*0] received a heavy [!v*1]": "[!v*0] a reçu un [!v*1] lourd" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Zed received a heavy ax", "shows": "Zed received a heavy ax" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Zed a reçu un ax lourd" }
+      ],
+      "queued": [ "Zed received a heavy ax" ]
+    },
+    {
+      "id": "keep/a-template-slot-composes-several-words-one-level",
+      "why": "F2: a slot between the template's own text on both sides holds several words: composed of what the file knows (`Racer`) and the word kept (`Zed`) — « Pilote … Zed Coureur », not the whole line left in the source language",
+      "keepsUnknownWords": true,
+      "file": { "Pilot with the most wins: [!v*0] (wins)": "Pilote avec le plus de victoires : [!v*0] (victoires)", "Racer": "Coureur" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Pilot with the most wins: Zed Racer (wins)", "shows": "Pilot with the most wins: Zed Racer (wins)" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Pilote avec le plus de victoires : Zed Coureur (victoires)" }
+      ],
+      "queued": [ "Pilot with the most wins: Zed Racer (wins)" ]
+    },
+    {
+      "id": "keep/a-slot-never-keeps-the-start-of-a-word",
+      "why": "🔴 F2: a word kept as shown is a WHOLE word of the text — `Ta` before `bcdefgh` is the start of `Tabcdefgh`: kept, the line became `Ta done`. The text stays as the game wrote it (and is sent). The fixed text is long enough for the criterion not to be what refuses it (3 unknown against 7 known)",
+      "keepsUnknownWords": true,
+      "file": { "[!v*0]bcdefgh": "[!v*0] done" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Tabcdefgh", "shows": "Tabcdefgh" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Tabcdefgh" }
+      ],
+      "queued": [ "Tabcdefgh" ]
+    },
+    {
+      "id": "keep/a-slot-at-the-edge-of-the-line-never-composes-several-words",
+      "why": "F2: a slot with several words at the edge of the line could swallow a whole sentence: only one word is kept there. The line stays as the game wrote it (and is sent)",
+      "keepsUnknownWords": true,
+      "file": { "[!v*0] won a great race": "[!v*0] a gagné une grande course", "Racer": "Coureur" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "Zed Racer won a great race", "shows": "Zed Racer won a great race" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Zed Racer won a great race" }
+      ],
+      "queued": [ "Zed Racer won a great race" ]
     }
   ]
 }

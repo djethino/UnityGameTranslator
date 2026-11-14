@@ -84,10 +84,18 @@ namespace UnityGameTranslator.Core
             if (string.IsNullOrEmpty(normalizedText)) return null;
             lock (_gate)
             {
-                if (_keepingMemo.TryGet(normalizedText, out var known)) { kept = known.Kept; return known.Value; }
-                string value = Compose(normalizedText, true, out int pieceCount, out kept);
-                if (value == null || pieceCount == 0 || !Reads(_keptCriterion, normalizedText, kept)) { value = null; kept = new List<string>(); }
-                _keepingMemo.Set(normalizedText, (value, kept));
+                // a slot's text (one level down: no slot of its own composed) is not the answer the text has as a line
+                string memoKey = _slotDepth == 0 ? normalizedText : "\u0003" + normalizedText;
+                if (_keepingMemo.TryGet(memoKey, out var known)) { kept = known.Kept; return known.Value; }
+                // a template of the whole line first, a slot keeping a word no entry knows (`Zed got a Zorvak` over
+                // `[!v*0] got a [!v*1]`): the template says the order of the sentence, a composition only its pieces
+                kept = new List<string>();
+                string value = ByTokenNow(normalizedText, kept);
+                int pieceCount = 1;
+                if (value == null) value = Compose(normalizedText, true, out pieceCount, out kept);
+                // a slot's text is not judged alone: the line it is a part of is
+                if (value == null || pieceCount == 0 || (_slotDepth == 0 && !Reads(_keptCriterion, normalizedText, kept))) { value = null; kept = new List<string>(); }
+                _keepingMemo.Set(memoKey, (value, kept));
                 return value;
             }
         }

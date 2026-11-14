@@ -321,7 +321,22 @@ namespace UnityGameTranslator.Core
             }
         }
 
-        private string ByTokenNow(string text)
+        // > 0 where no slot composes several words: inside a slot being composed, and the cuts tried between two touching slots
+        private int _slotDepth;
+        // a slot's several words composed while nothing translates (SlotsHold with `kept`), by the words as shown — the current
+        // ByTokenNow call's own: each call its own, the same line answered two ways by turns otherwise
+        private Dictionary<string, string> _composedSlots = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <param name="kept">Null: the ladder's rung. Given (nothing translates, <see cref="Keeping"/>): a slot may also hold a word no entry knows, kept as shown and added here.</param>
+        private string ByTokenNow(string text, List<string> kept = null)
+        {
+            var outerSlots = _composedSlots;
+            _composedSlots = new Dictionary<string, string>(StringComparer.Ordinal);
+            try { return ByTokenMatched(text, kept); }
+            finally { _composedSlots = outerSlots; }
+        }
+
+        private string ByTokenMatched(string text, List<string> kept)
         {
             // the templates whose anchor the text holds: one pass for those the file entered, a look for the ones that came since
             var ids = new HashSet<int>();
@@ -345,16 +360,20 @@ namespace UnityGameTranslator.Core
             var cuts = new Cuts(text);
             Template best = null;
             TemplatePattern.Found bestFound = null;
+            List<string> bestKept = null;
             foreach (int id in ordered)
             {
                 var template = _templatesBySequence[id];
                 if (best != null && template.Specificity <= best.Specificity) continue;
                 if (!Prepare(template) || !template.LinesAllow(breaks, endsOnBreak) || !Answering(template.Key, out _)) continue;
-                var found = MatchSlots(template, text, cuts);
+                var these = kept != null ? new List<string>() : null;
+                var found = MatchSlots(template, text, cuts, ref these);
                 if (found == null) continue;
-                best = template; bestFound = found;
+                best = template; bestFound = found; bestKept = these;
             }
-            return best == null ? null : Fill(best, bestFound, text);
+            if (best == null) return null;
+            if (kept != null) kept.AddRange(bestKept);
+            return Fill(best, bestFound, text);
         }
 
         /// <summary>The places a text may be cut, read once from Unicode's line breaking, when a hole is judged.</summary>
@@ -376,10 +395,11 @@ namespace UnityGameTranslator.Core
         /// The template's match on a text, its holes holding what the rung lets them (SlotsHold) — at two slots touching, every cut
         /// tried, shortest first, until each holds a number or a known text. Null when none does.
         /// </summary>
-        private TemplatePattern.Found MatchSlots(Template t, string text, Cuts cuts)
+        private TemplatePattern.Found MatchSlots(Template t, string text, Cuts cuts, ref List<string> kept)
         {
+            var these = kept != null ? new List<string>() : null;
             var found = t.Pattern.Find(text);
-            if (found != null && SlotsHold(t, text, found, cuts)) return found;
+            if (found != null && SlotsHold(t, text, found, cuts, these)) { kept = these; return found; }
             if (t.Touching == null || found == null) return null;
             // every hole takes at least one character: a cut's match is one of the template's, and a cut hole is never longer
             // than the text's longest line
@@ -395,13 +415,21 @@ namespace UnityGameTranslator.Core
                 for (int length = 1; length <= longestLine && length < text.Length; length++)
                 {
                     var cut = t.Pattern.Find(text, hole, length);
-                    if (cut != null && SlotsHold(t, text, cut, cuts)) return cut;
+                    if (cut == null) continue;
+                    // each cut a number or a known text, never several words composed: every length would make the slot a new text
+                    // to compose — one letter of 733 characters was 415 of them, 27 s of a frozen game in the prototype
+                    these = kept != null ? new List<string>() : null;
+                    bool holds;
+                    _slotDepth++;
+                    try { holds = SlotsHold(t, text, cut, cuts, these); }
+                    finally { _slotDepth--; }
+                    if (holds) { kept = these; return cut; }
                 }
             return null;
         }
 
         /// <summary>Whether every hole holds what its kind may: see the rung's remarks.</summary>
-        private bool SlotsHold(Template t, string text, TemplatePattern.Found found, Cuts cuts)
+        private bool SlotsHold(Template t, string text, TemplatePattern.Found found, Cuts cuts, List<string> kept = null)
         {
             for (int i = 0; i < t.Order.Count; i++)
             {
@@ -425,8 +453,38 @@ namespace UnityGameTranslator.Core
                 // no letter at all, no digit, no markup: what the game shows in place of a number (`-`), shown as it is
                 string trimmed = KeyChars.Trim(value);
                 if (!string.IsNullOrEmpty(trimmed) && !HasLetter(value) && !HasDigit(value) && value.IndexOfAny(MarkupSigns) < 0) continue;
+                // nothing translates: a word no entry knows is kept as shown — ONE whole word of the text, never the end or the
+                // start of one (`atériau` of `Matériau`)
+                if (kept != null && IsOneWord(value) && cuts.Allow(start) && cuts.Allow(end)) { kept.Add(value); continue; }
+                // …or several words, between the template's own text on both sides, composed of what the file knows and words kept
+                // one by one: never a slot at the line's edge (it could swallow a sentence), never one holding a line break (a
+                // whole line of the text is the line's own), never a name with a number or a slot in it (a date's numbers and their
+                // units are its own template's), and ONE level: inside a slot being composed no slot composes in turn
+                if (kept != null && _slotDepth == 0 && value.IndexOf((char)10) < 0 && !HasDigit(value) && value.IndexOf("[!", StringComparison.Ordinal) < 0
+                    && cuts.Allow(start) && cuts.Allow(end) && start > 0 && end < text.Length)
+                {
+                    _slotDepth++;
+                    string composedValue;
+                    List<string> keptInside;
+                    try { composedValue = Keeping(value, out keptInside); }
+                    finally { _slotDepth--; }
+                    if (composedValue != null)
+                    {
+                        _composedSlots[value] = composedValue;
+                        kept.AddRange(keptInside);
+                        continue;
+                    }
+                }
                 return false;
             }
+            return true;
+        }
+
+        /// <summary>A run of content with a letter and no glue in it: one word as the composition cuts them.</summary>
+        private static bool IsOneWord(string s)
+        {
+            if (string.IsNullOrEmpty(s) || !HasLetter(s)) return false;
+            for (int i = 0; i < s.Length; i++) if (!IsContent(s, i)) return false;
             return true;
         }
 
@@ -472,6 +530,9 @@ namespace UnityGameTranslator.Core
                     replaced = inside == null ? own.ShownOrValue : value.Substring(0, value.IndexOf(inside, StringComparison.Ordinal)) + own.ShownOrValue + value.Substring(value.IndexOf(inside, StringComparison.Ordinal) + inside.Length);
                 // its edges are the game's layout: the line looked up without them, given them back
                 else if (inside == null && !IsSlot(core) && EdgedLine(core, out string edged)) replaced = edged;
+                // several words composed with some kept as shown (SlotsHold, nothing translates)
+                else if (!IsSlot(core) && _composedSlots.TryGetValue(core, out var composedSlot))
+                    replaced = inside == null ? composedSlot : value.Substring(0, value.IndexOf(inside, StringComparison.Ordinal)) + composedSlot + value.Substring(value.IndexOf(inside, StringComparison.Ordinal) + inside.Length);
                 filled[t.Order[i]] = replaced ?? value;
             }
             string translation = TagMarks(t, _store[t.Key].ShownOrValue);

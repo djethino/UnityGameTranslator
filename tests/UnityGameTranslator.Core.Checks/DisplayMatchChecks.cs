@@ -672,6 +672,14 @@ namespace UnityGameTranslator.Core.Checks
             display.KeptCriterion = KeptWords.Candidate.Everything;
             check(display.Keeping("Zorvakian Krendlemar, good", out kept) is string shown && shown.EndsWith("bon", StringComparison.Ordinal) && kept.Count == 1,
                 "the criterion is read at the moment of asking: changed, the answer kept for the text is forgotten", "one line switches it, and the memory follows");
+            // a slot never keeps the START of a word: `Ta` before `b` is the beginning of `Tab`. Judged with every line shown, so the
+            // criterion cannot be what refuses it
+            var oneLetter = new DisplayMatch(new Dictionary<string, TranslationEntry> { ["[!v*0]b"] = Line("[!v*0] bis"), ["[!v*0] item"] = Line("[!v*0] objet") });
+            oneLetter.KeptCriterion = KeptWords.Candidate.Everything;
+            string tab = oneLetter.Keeping("Tab", out var keptTab);
+            check(tab == null, "a slot does not keep the start of a word (`Ta` of `Tab`)", $"the template's one letter would cut the word in two (got [{tab}])");
+            string zed = oneLetter.Keeping("Zed item", out keptTab);
+            check(zed == "Zed objet" && keptTab.Count == 1 && keptTab[0] == "Zed", "…and keeps a word that is one (`Zed` of `Zed item`)", $"the same rule, the other side of it (got [{zed}])");
             check(KeptWords.Active != KeptWords.Candidate.Everything, "and the one in force is never `everything`", "that candidate exists to measure with");
         }
 

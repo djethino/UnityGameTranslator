@@ -722,6 +722,44 @@ namespace UnityGameTranslator.Core.UI.Components
 
         /// <summary>Flipped by the person. Through UIHelpers: the Il2Cpp delegate conversion lives there.</summary>
         public void OnChanged(Action<bool> handler) { UIHelpers.AddToggleListener(Toggle, handler); }
+
+        private GameObject _mixed;
+
+        /// <summary>
+        /// The box shows a dash: SOME of what it stands for is ticked, not all, not none — a section's box over its lines. Written by the
+        /// code, as a chip's letter is: the document says a box, the code says its state. The dash is drawn OVER an unticked box (the code
+        /// unticks it first, as it sets any state), takes no click, and goes when the code says so; a click on the box is the person's, the
+        /// code decides what a click on « some » means (the web's: tick all).
+        ///
+        /// 🔴 A bar of its own (an `Image`), never a glyph: no font is asked for a dash, so no game's font can lack it.
+        /// </summary>
+        public bool Mixed
+        {
+            get => _mixed != null && _mixed.activeSelf;
+            set
+            {
+                if (Row == null) return;
+                if (value && _mixed == null) _mixed = MakeMixed();
+                if (_mixed != null) _mixed.SetActive(value);
+            }
+        }
+
+        private GameObject MakeMixed()
+        {
+            var box = Row.transform.Find("Background");
+            if (box == null) return null;
+            var bar = UniverseLib.UI.UIFactory.CreateUIObject("Mixed", box.gameObject);
+            var image = bar.AddComponent<Image>();
+            image.color = UIStyles.TextAccent;
+            image.raycastTarget = false;
+            // The box lays its children out to fill it; the dash is placed by hand, centred, and out of that layout.
+            bar.AddComponent<LayoutElement>().ignoreLayout = true;
+            var rect = bar.GetComponent<RectTransform>();
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(10f, 2f);
+            return bar;
+        }
     }
 
     /// <summary>

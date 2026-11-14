@@ -58,8 +58,8 @@ namespace UnityGameTranslator.Core
         /// <summary>How many sentences cite a term — what a file of the format 1 makes zero.</summary>
         public int CitingSentences => _cites.Count;
 
-        /// <summary>The sentences that cite this line as a term (a copy; empty when none).</summary>
-        public List<string> CitedBy(string termKey)
+        /// <summary>The sentences whose LINKS name this line as their term (a copy; empty when none). Not « cited » in the site's word: that is a text whose SOURCE contains the term — and not « used in », which also counts the templates (<see cref="EditorEdit.UsedIn"/>).</summary>
+        public List<string> SentencesLinkingTo(string termKey)
             => _citedBy.TryGetValue(termKey, out var set) ? new List<string>(set) : new List<string>();
 
         /// <summary>

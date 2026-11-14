@@ -15,6 +15,9 @@ namespace UnityGameTranslator.Core.UI.Components
         /// <summary>The words a pill shows are cut here: a passage of a whole sentence would be a pill the size of the row.</summary>
         private const int LongestWords = 24;
 
+        /// <summary>The tooltip of a pill: the site's word for a place that is a link (<c>editor.line_linked</c>, held to <c>spec/wording.json</c> by a check).</summary>
+        internal const string LinkedTip = "Linked";
+
         /// <summary>
         /// The pills of a preview, rebuilt into <paramref name="host"/>. <paramref name="selected"/> is the passage that is open (its
         /// pill is lit), or -1. <paramref name="pressed"/> is told the passage's index in <see cref="LinePreview.Passages"/>.
@@ -33,7 +36,7 @@ namespace UnityGameTranslator.Core.UI.Components
                     Text = string.IsNullOrEmpty(words) ? passage.Term ?? "?" : words,
                     Tone = passage.Index == selected ? BadgeTone.Good : passage.View.Pending ? BadgeTone.Attention : BadgeTone.Plain,
                     Kind = BadgeKind.Origin,   // (the strip reads the tone and the text; the kind belongs to the badges of a translation)
-                    Tip = passage.View.Pending ? "Changed words: answer the question." : "Linked to \"" + passage.Term + "\".",
+                    Tip = LinkedTip,
                 });
                 indices.Add(passage.Index);
             }

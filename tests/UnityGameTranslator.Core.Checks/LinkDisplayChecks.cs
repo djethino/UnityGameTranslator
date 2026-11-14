@@ -34,6 +34,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatTheConsumersRead(check);
             TheDoorsSayWhatMoved(check);
             TheShowcaseIsShown(check);
+            WhatTheTermZoneSays(check);
             WhatItCosts(check);
         }
 
@@ -79,6 +80,78 @@ namespace UnityGameTranslator.Core.Checks
             check(caseVariant > 0, $"the same sentences written in capitals are still recognised and shown without a marker ({caseVariant} of them)", "the case rung answers with what the line shows");
         }
 
+        // What the term zone and the question say, held to the files the site and the socle hold: the words (spec/wording.json) and the count
+        // of « Used in (N) » (the socle's rule, the same one the site reads), on the showcase and on a file with a template.
+        private static void WhatTheTermZoneSays(Action<bool, string, string> check)
+        {
+            string wordingPath = FormatTwoIndexChecks.Find(System.IO.Path.Combine("common", "spec", "wording.json"));
+            if (wordingPath == null) check(true, "the socle's wording file is not beside this repository: the invented wording was not compared", "common/spec/wording.json");
+            else
+            {
+                var entries = (Newtonsoft.Json.Linq.JObject)Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(wordingPath))["entries"];
+                string Text(string key) => (string)entries[key]["text"];
+                string question = Text("edit.question").Replace("{words}", "mots").Replace("{term}", "terme");
+                check(EditorQuestions.Words(new EditQuestion { Text = "mots", Entry = "terme" }) == question,
+                    "the question is written EXACTLY as the socle's wording says it (curly quotes)", question);
+                check(EditorQuestions.AllTexts == Text("edit.all_texts") && EditorQuestions.OnlyThisText == Text("edit.only_this_text"),
+                    "the two answers are the socle's words", Text("edit.all_texts") + " / " + Text("edit.only_this_text"));
+                string pills = System.IO.File.ReadAllText(FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Components", "PassagePills.cs")));
+                var tip = System.Text.RegularExpressions.Regex.Match(pills, "LinkedTip = \"([^\"]*)\"");
+                check(tip.Success && tip.Groups[1].Value == Text("edit.line_linked"), "a pill's tooltip is the socle's word for a linked place", Text("edit.line_linked"));
+            }
+
+            string showcasePath = FormatTwoIndexChecks.Find(System.IO.Path.Combine("website", "tests", "Fixtures", "format-two", "showcase.json"));
+            if (showcasePath != null)
+            {
+                var store = TranslationFileEntries.ReadAll(Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(showcasePath))).Entries;
+                int terms = 0, wrong = 0; string first = null;
+                foreach (var kv in store)
+                {
+                    if (kv.Value.Fields == null || !kv.Value.Fields.Term) continue;
+                    terms++;
+                    // the site's own reading: the lines that link the term (showcase-fixture.test.js)
+                    int linking = store.Values.Count(l => l.Fields?.Links != null && l.Fields.Links.Any(x => x.To == kv.Key));
+                    int said = EditorEdit.UsedIn(kv.Key, store, new KeyValuePair<string, IReadOnlyList<string>>[0]);
+                    if (said != linking) { wrong++; first = first ?? $"{kv.Key}: {said} against {linking}"; }
+                }
+                check(terms >= 4 && wrong == 0, $"« Used in (N) » of every term of the showcase is the number of lines that link it ({terms} terms)" + (first == null ? "" : "; first: " + first), "the same number the site shows for the same term");
+            }
+
+            // a template that takes the term from a list is a use too — the site counts it, so the mod does (the socle's rule, not ours)
+            var lines = new Dictionary<string, TranslationEntry>
+            {
+                ["Sword"] = Line("Epee", "V", Forms("f1", "epees")),
+                ["Axe"] = Line("Hache", "V", Forms("f1", "haches")),
+                ["You found a [!L*kinds]."] = Line("Vous avez trouve [!L*kinds].", "A"),
+                ["The Sword hums."] = Line("Le [!g*0] bourdonne.", "A", Links(Link("Sword", null, was: "Epee"))),
+            };
+            var lists = new List<KeyValuePair<string, IReadOnlyList<string>>> { new KeyValuePair<string, IReadOnlyList<string>>("kinds", new[] { "Sword", "Axe" }) };
+            check(EditorEdit.UsedIn("Sword", lines, lists) == 2 && EditorEdit.UsedIn("Axe", lines, lists) == 1 && EditorEdit.UsedIn("Nowhere", lines, lists) == 0,
+                "a term is used by the sentences that link it AND the templates that take it from a list", "Sword: one sentence and one template; Axe: the template");
+
+            // what opening a term costs on a file of 118 000 lines (the socle measured 7.7 ms a call at 20 000)
+            var report = new System.Text.StringBuilder();
+            long worstKb = 0;
+            foreach (int size in new[] { 20000, 118000 })
+            {
+                var big = new Dictionary<string, TranslationEntry>(size);
+                for (int i = 0; i < size - 2400; i++) big["word " + i] = Line("mot " + i, "A");
+                for (int i = 0; i < 2000; i++) big["Sentence " + i + " of [!g*0]"] = Line("Phrase " + i + " de [!g*0]", "A", Links(Link("Sword", null, was: "Epee")));
+                for (int i = 0; i < 400; i++) big["Take [!L*kinds] " + i] = Line("Prendre [!L*kinds] " + i, "A");
+                big["Sword"] = Line("Epee", "V", Forms("f1", "epees"));
+                GC.Collect();
+                long a0 = GC.GetAllocatedBytesForCurrentThread();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                int used = EditorEdit.UsedIn("Sword", big, lists);
+                double ms = watch.Elapsed.TotalMilliseconds;
+                long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                worstKb = Math.Max(worstKb, kb);
+                report.Append($"[{big.Count} lines] {ms:F0} ms {kb / 1024} MB, used in {used}; ");
+            }
+            check(true, "MEASURED opening a term, « Used in »: " + report, "the click that opens the zone");
+            check(worstKb < 200 * 1024, $"opening a term of a file of 118 000 lines allocates under 200 MB (worst {worstKb / 1024} MB)", "bytes, the same on every machine");
+        }
+
         private static TranslationEntry Line(string value, string tag, LineFields fields = null)
             => new TranslationEntry { Value = value, Tag = tag, Fields = fields };
 
@@ -122,7 +195,7 @@ namespace UnityGameTranslator.Core.Checks
             check(store["Play"].ShownText == null && store["Play"].ShownOrValue == "Jouer" && store["Star Coin"].ShownText == null,
                 "a line that cites nothing shows its own words, and holds no second text",
                 "nothing is allocated for an ordinary line");
-            check(index.CitingSentences == 2 && index.CitedBy("Star Coin").Count == 2 && said.Count == 0,
+            check(index.CitingSentences == 2 && index.SentencesLinkingTo("Star Coin").Count == 2 && said.Count == 0,
                 "the index knows who cites a term", "a changed term touches these sentences and no other");
 
             var noCase = new LinkIndex(null, null, said.Add);
@@ -176,7 +249,7 @@ namespace UnityGameTranslator.Core.Checks
 
             store["Not enough Star Coins!"] = Line("Plus rien !", "H");
             moved = index.LineChanged(store, "Not enough Star Coins!");
-            check(store["Not enough Star Coins!"].ShownText == null && index.CitedBy("Star Coin").SequenceEqual(new[] { "You found a Star Coin." }),
+            check(store["Not enough Star Coins!"].ShownText == null && index.SentencesLinkingTo("Star Coin").SequenceEqual(new[] { "You found a Star Coin." }),
                 "a sentence that stops citing leaves the index", "or a term's change would go on touching a line that no longer cites it");
 
             // A line that was never a link is changed: nothing to tell.

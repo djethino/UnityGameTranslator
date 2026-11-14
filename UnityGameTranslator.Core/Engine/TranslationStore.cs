@@ -131,6 +131,21 @@ namespace UnityGameTranslator.Core
         /// <summary>The file carried the game's lists (<c>_lists</c>): what stamps it as a file of the format 2 whatever its lines hold.</summary>
         public bool HoldsGameLists => _otherMetadata != null && _otherMetadata.ContainsKey("_lists");
 
+        /// <summary>The game's lists, name and values, as <c>_lists.lists</c> holds them (what the socle's term rules read); empty when the file holds none.</summary>
+        public List<KeyValuePair<string, IReadOnlyList<string>>> GameLists()
+        {
+            var result = new List<KeyValuePair<string, IReadOnlyList<string>>>();
+            if (_otherMetadata == null || !(_otherMetadata["_lists"] is JObject lists) || !(lists["lists"] is JObject named)) return result;
+            foreach (var list in named.Properties())
+            {
+                if (!(list.Value is JObject one) || !(one["values"] is JArray values)) continue;
+                var entries = new List<string>(values.Count);
+                foreach (var v in values) if (v.Type == JTokenType.String) entries.Add((string)v);
+                result.Add(new KeyValuePair<string, IReadOnlyList<string>>(list.Name, entries));
+            }
+            return result;
+        }
+
         /// <summary>Does the file's <c>_lists</c> hold a list of that name (<c>_lists.lists[name]</c>, spec/translation-file/schema.json)?</summary>
         public bool HasList(string name)
             => _otherMetadata != null && _otherMetadata["_lists"] is JObject lists && lists["lists"] is JObject named && named.ContainsKey(name);

@@ -58,6 +58,26 @@ namespace UnityGameTranslator.Core
             return PassagePreview.Render(preview.Text, passages);
         }
 
+        /// <summary>
+        /// How many texts USE a term — the same number as the site's « Used in (N) »: the sentences whose links name it AND the templates that
+        /// take it from a list (the socle's rule, <see cref="TermChanges.Impact"/>), never a count of ours.
+        /// </summary>
+        public static int UsedIn(string termKey, IEnumerable<KeyValuePair<string, TranslationEntry>> file,
+                                 IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> lists)
+        {
+            var lines = new List<KeyValuePair<string, TranslationLine>>();
+            TranslationLine? held = null;
+            foreach (var entry in file)
+            {
+                if (entry.Value == null) continue;
+                var line = entry.Value.ToLine();
+                lines.Add(new KeyValuePair<string, TranslationLine>(entry.Key, line));
+                if (entry.Key == termKey) held = line;
+            }
+            if (!held.HasValue) return 0;
+            return TermChanges.Impact(termKey, lines, lists, held).Uses.Count;
+        }
+
         public static LineAct Unlink(LineEdit edit, int passage, LineWorld world)
             => LineEditing.Unlink(edit, passage, world.EntryOf, world.UpperFirst, world.LowerFirst);
     }

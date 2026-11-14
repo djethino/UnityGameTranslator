@@ -4510,7 +4510,7 @@ namespace UnityGameTranslator.Core
                 view.Exists = true;
                 view.Word = line.ShownOrValue;
                 if (line.Fields?.Forms != null) view.Forms = line.Fields.Forms;
-                view.UsedIn = Links.CitedBy(key).Count;
+                view.UsedIn = EditorEdit.UsedIn(key, TranslationCache, Store.GameLists());
                 return view;
             }
         }

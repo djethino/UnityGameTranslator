@@ -203,7 +203,7 @@ namespace UnityGameTranslator.Core.Checks
         }
 
         /// <summary>`format2 <file>`: the index of a real file, said — never written to.</summary>
-        internal static int Report(string path)
+        internal static int Report(string path, string[] args = null)
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             string text = System.IO.File.ReadAllText(path);
@@ -227,6 +227,9 @@ namespace UnityGameTranslator.Core.Checks
             long afterIndex = GC.GetTotalMemory(true);
             Console.WriteLine($"{store.Count} lines, format {store.Format}; {index.TermCount} terms; {index.Templates.Count} closed templates; {index.Lists.Count} lists ({index.Lists.Values.Sum(l => l.Values.Count)} entries); {index.Tokens.Count} game tokens; {index.Problems.Count} problem(s)");
             Console.WriteLine($"file {text.Length / 1024} KB: JSON parse {parseMs:F0} ms; lines read {readMs:F0} ms, {(afterRead - before) / 1024} KB retained (with the parsed document); the index {indexMs:F0} ms ({indexMs / readMs:P0} of the lines read), {(afterIndex - afterRead) / 1024} KB retained, {allocIndex / 1024} KB allocated against {allocRead / 1024} KB for the lines read ({(double)allocIndex / allocRead:P1})");
+            int formAt = args == null ? -1 : Array.IndexOf(args, "--form");
+            if (formAt > 0 && formAt + 3 < args.Length)
+                Console.WriteLine($"form of \"{args[formAt + 1]}\" for template {args[formAt + 2]}, slot over \"{args[formAt + 3]}\"{(formAt + 4 < args.Length ? " class " + args[formAt + 4] : "")}: [{index.FormFor(args[formAt + 1], args[formAt + 2], args[formAt + 3], formAt + 4 < args.Length ? args[formAt + 4] : null)}]");
             foreach (string problem in index.Problems.Take(40)) Console.WriteLine("  PROBLEM " + problem);
             if (index.Problems.Count > 40) Console.WriteLine($"  … and {index.Problems.Count - 40} more");
             GC.KeepAlive(file); GC.KeepAlive(store);

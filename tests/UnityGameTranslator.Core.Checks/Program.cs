@@ -60,7 +60,7 @@ namespace UnityGameTranslator.Core.Checks
             // `dotnet run -- format2 <translations.json>` — what a file of the format 2 says, as the display reads it (FormatTwoIndex):
             // counts, and every problem it names. Read only.
             if (args.Length >= 2 && args[0] == "format2")
-                return FormatTwoIndexChecks.Report(args[1]);
+                return FormatTwoIndexChecks.Report(args[1], args);
 
             // Where the silent catches are, in the Core and the adapters.
             if (args.Length >= 1 && args[0] == "silent-list")

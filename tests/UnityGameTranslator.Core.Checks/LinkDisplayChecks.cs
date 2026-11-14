@@ -33,7 +33,50 @@ namespace UnityGameTranslator.Core.Checks
             TheOnlyWriter(check);
             WhatTheConsumersRead(check);
             TheDoorsSayWhatMoved(check);
+            TheShowcaseIsShown(check);
             WhatItCosts(check);
+        }
+
+        // The web site's showcase file (59 sentences that cite a term, written the way the editors write them): what each rung of the display
+        // shows for a sentence that cites — read as the player's text is — and that no marker ever reaches the screen.
+        private static void TheShowcaseIsShown(Action<bool, string, string> check)
+        {
+            string path = FormatTwoIndexChecks.Find(System.IO.Path.Combine("website", "tests", "Fixtures", "format-two", "showcase.json"));
+            if (path == null)
+            {
+                check(true, "the web site's showcase fixture is not beside this repository: only the invented files were read", "the main folder holds it, never this repository");
+                return;
+            }
+            var store = TranslationFileEntries.ReadAll(Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(path))).Entries;
+            var index = new LinkIndex(s => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1), s => s.Length == 0 ? s : char.ToLowerInvariant(s[0]) + s.Substring(1));
+            index.Rebuild(store);
+            var display = new DisplayMatch(store);
+            int citing = 0, shown = 0, markers = 0, exact = 0, caseVariant = 0, composed = 0;
+            string firstWrong = null;
+            foreach (var kv in store)
+            {
+                if (kv.Value.Fields?.Links == null || kv.Value.Fields.Links.Count == 0) continue;
+                citing++;
+                if (kv.Value.ShownText != null) shown++;
+                if (kv.Value.ShownOrValue.Contains("[!g*")) markers++;
+                var look = TextGate.Lookup(kv.Key, false, store, false, null, null, display);
+                if (look.Outcome == GateOutcome.Hit && look.Value == kv.Value.ShownOrValue) exact++; else firstWrong = firstWrong ?? kv.Key + " -> " + look.Value;
+                // the game writes the sentence in capitals: the display recognises the line and shows what the line shows
+                string upper = kv.Key.ToUpperInvariant();
+                if (upper != kv.Key && !store.ContainsKey(upper))
+                {
+                    var other = TextGate.Lookup(upper, false, store, false, null, null, display);
+                    if (other.Outcome == GateOutcome.Hit && other.Value != null && other.Value.IndexOf("[!g*", StringComparison.Ordinal) < 0) caseVariant++;
+                }
+            }
+            check(citing >= 50 && shown == citing && markers == 0,
+                $"every sentence of the showcase that cites a term shows its words and never a marker ({citing} sentences)", "LinkIndex read them when the file loaded");
+            check(exact == citing, $"the exact rung gives each of them what the line shows ({exact} of {citing})" + (firstWrong == null ? "" : "; first: " + firstWrong), "the player reads the shown text, the file holds the marker");
+            // two of them in one text, one under the other: each is a line of the file, shown as it is
+            var two = TextGate.Lookup("Take the Key.\nKeys are rare.", false, store, false, null, null, display);
+            check(two.Outcome == GateOutcome.Hit && two.Value == store["Take the Key."].ShownOrValue + "\n" + store["Keys are rare."].ShownOrValue,
+                "two sentences that cite, one under the other, show the two shown texts", "the composition reads ShownOrValue of each line");
+            check(caseVariant > 0, $"the same sentences written in capitals are still recognised and shown without a marker ({caseVariant} of them)", "the case rung answers with what the line shows");
         }
 
         private static TranslationEntry Line(string value, string tag, LineFields fields = null)

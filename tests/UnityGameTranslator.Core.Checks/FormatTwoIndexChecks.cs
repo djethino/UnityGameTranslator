@@ -236,7 +236,7 @@ namespace UnityGameTranslator.Core.Checks
             return index.Problems.Count == 0 ? 0 : 1;
         }
 
-        private static string Find(string relative)
+        internal static string Find(string relative)
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null)

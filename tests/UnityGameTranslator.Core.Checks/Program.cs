@@ -279,6 +279,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("Text traces kept in the mod folder", TextTracePruneChecks.Run);
             Section("Translation store (the moments of the file)", TranslationStoreChecks.Run);
             Section("A file of the format 2 goes through the mod and comes out the same", Format2FileChecks.Run);
+            Section("What a file of the format 2 says: lists, templates, terms, forms", FormatTwoIndexChecks.Run);
             Section("A person's correction and a machine's retranslation keep a line's fields", LineWriterChecks.Run);
             Section("What a sentence that cites a term shows", LinkDisplayChecks.Run);
             Section("The first letter of a text, as a capital or a small letter", CaseFirstChecks.Run);

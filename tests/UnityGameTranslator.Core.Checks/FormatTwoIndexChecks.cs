@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json.Linq;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Core;
+
+namespace UnityGameTranslator.Core.Checks
+{
+    /// <summary>
+    /// The index of what a file of the format 2 says (<see cref="FormatTwoIndex"/>): the game's lists, the templates over them with the
+    /// socle's identifiers, the terms, and what a template takes of an entry. Files INVENTED here (no game's words), and the web site's
+    /// showcase fixture when it is found (read only; the main folder holds it, not this repository).
+    /// </summary>
+    internal static class FormatTwoIndexChecks
+    {
+        public static void Run(Action<bool, string, string> check)
+        {
+            Lists(check);
+            Templates(check);
+            WhatAnEntryGives(check);
+            WhenTheFileIsWrong(check);
+            ByEvent(check);
+            TheShowcase(check);
+        }
+
+        private static JObject File2(Action<JObject> change = null)
+        {
+            var file = new JObject
+            {
+                ["_engine_version"] = 2,
+                ["_uuid"] = "u-1",
+                ["_lists"] = new JObject
+                {
+                    ["lists"] = new JObject
+                    {
+                        ["kinds"] = new JObject { ["values"] = new JArray("Sword", "Axe"), ["join"] = " and " },
+                        ["tiers"] = new JObject { ["values"] = new JArray("Old", "New") },
+                    },
+                },
+                ["Sword"] = new JObject
+                {
+                    ["v"] = "Epee", ["t"] = "V", ["term"] = true,
+                    ["forms"] = new JObject { ["f1"] = "epees", ["f2"] = "d'epee" },
+                    ["use"] = new JObject { ["tAAAAAAAAAAAA"] = "f1", ["tBBBBBBBBBBBB"] = new JObject { ["c0"] = "f1", ["c1"] = "f2" } },
+                    ["class"] = new JObject { ["tBBBBBBBBBBBB"] = "c1" },
+                },
+                ["Axe"] = new JObject { ["v"] = "Hache", ["t"] = "A" },
+                ["Old"] = new JObject { ["v"] = "Ancien", ["t"] = "A" },
+                ["[!L*tiers] [!L*kinds*=tiers]"] = new JObject { ["v"] = "[!L*kinds*=tiers] [!L*tiers]", ["t"] = "A" },
+                ["Press"] = new JObject { ["v"] = "Appuyer", ["t"] = "H" },
+            };
+            change?.Invoke(file);
+            return file;
+        }
+
+        private static (FormatTwoIndex Index, LineSet Store) Read(JObject file)
+        {
+            var store = TranslationFileEntries.ReadAll(file).Entries;
+            var index = new FormatTwoIndex(store, file["_lists"]);
+            index.Rebuild();
+            return (index, store);
+        }
+
+        private static void Lists(Action<bool, string, string> check)
+        {
+            var (index, _) = Read(File2());
+            check(index.Lists.Count == 2 && index.Lists["kinds"].Values.Count == 2 && index.Lists["kinds"].Values[1] == "Axe",
+                "the game's lists are read as the socle writes them: a name, its entries in the game's order",
+                "`_lists.lists[name].values`, not the prototype's `row`/`forms`/`agree`");
+            check(index.Lists["kinds"].Join == " and " && index.Lists["tiers"].Join == null,
+                "and the join of repeated entries, or nothing when the list says none", "a text, never an object");
+            check(index.Problems.Count == 0, "a file that says nothing wrong has nothing to be told about", string.Join(" / ", index.Problems));
+            var none = new FormatTwoIndex(new Dictionary<string, TranslationEntry>());
+            none.Rebuild();
+            check(none.Lists.Count == 0 && none.Templates.Count == 0 && none.Problems.Count == 0 && none.TermCount == 0,
+                "a file with no lists and no lines reads as nothing, and says nothing", "a format 1 file asks no question of this index");
+        }
+
+        private static void Templates(Action<bool, string, string> check)
+        {
+            var (index, _) = Read(File2());
+            check(index.Templates.Count == 1 && index.Templates[0].Slots.Count == 2, "a key with closed slots is a template, its slots in reading order", "[!L*tiers] [!L*kinds*=tiers]");
+            var slots = index.Templates[0].Slots;
+            check(slots[0].List == "tiers" && !slots[0].Repeated && slots[0].Agrees == null
+                  && slots[1].List == "kinds" && slots[1].Repeated && slots[1].Agrees == "tiers",
+                "each slot says its list, whether it repeats, and the slot it agrees with", "read by the socle's LineMarkers, not by a pattern of ours");
+            check(index.Templates[0].Id == TemplateIds.Of("[!L*tiers] [!L*kinds*=tiers]") && index.TemplateOf("[!L*tiers] [!L*kinds*=tiers]") != null,
+                "its identifier is the socle's", "an entry's `use` and `class` are keyed by it");
+            check(index.TemplateOf("Sword") == null && index.TemplateOf("Press") == null, "a line with no closed slot is no template", "a term, an ordinary line");
+        }
+
+        private static void WhatAnEntryGives(Action<bool, string, string> check)
+        {
+            var (index, _) = Read(File2());
+            check(index.TermCount == 1 && index.IsTerm("Sword") && !index.IsTerm("Axe") && !index.IsTerm("nothing"),
+                "a term is a line that carries the mark, and nothing else is one", "an entry of a list is a line without it");
+            check(index.FormText("Sword", "0") == "Epee" && index.FormText("Sword", "f2") == "d'epee" && index.FormText("Sword", "f9") == null && index.FormText("Axe", "f1") == null,
+                "the written form of an entry: `0` is its own translation, a form id one it holds, an unknown id nothing", "never a guess");
+            check(index.FormFor("Sword", "tAAAAAAAAAAAA") == "epees", "a template that has a `use` takes that form of the entry", "one form id");
+            check(index.FormFor("Sword", "tBBBBBBBBBBBB", "c1") == "d'epee" && index.FormFor("Sword", "tBBBBBBBBBBBB", "c0") == "epees",
+                "a `use` per agreement class takes the form of the class asked", "the class of the other slot's entry");
+            check(index.FormFor("Sword", "tBBBBBBBBBBBB") == "Epee", "a `use` per class with no class asked reads the entry's own text", "nothing to choose with");
+            check(index.FormFor("Sword", "tCCCCCCCCCCCC") == "Epee" && index.FormFor("Axe", "tAAAAAAAAAAAA") == "Hache",
+                "an entry with no `use` for the template gives its own translation", "the rule of the contract");
+            check(index.FormFor("Nobody", "tAAAAAAAAAAAA") == null, "an entry that is no line of the file gives nothing", "the template then matches the entry as the game wrote it");
+            check(index.ClassOf("Sword", "tBBBBBBBBBBBB") == "c1" && index.ClassOf("Sword", "tAAAAAAAAAAAA") == null && index.ClassOf("Axe", "tBBBBBBBBBBBB") == null,
+                "the class an entry gives is read per template", "absent is none");
+        }
+
+        private static void WhenTheFileIsWrong(Action<bool, string, string> check)
+        {
+            var (index, _) = Read(File2(f => f["_lists"]["lists"]["bad:name"] = new JObject { ["values"] = new JArray("x") }));
+            check(index.Lists.Count == 2 && index.Problems.Count == 1 && index.Problems[0].Contains("bad:name"),
+                "a list with a name no slot can write is named and left out; the others are read", "never repaired, never dropped silently");
+            (index, _) = Read(File2(f => f["_lists"]["lists"]["empty"] = new JObject { ["join"] = ", " }));
+            check(index.Lists.Count == 2 && index.Problems.Count == 1 && index.Problems[0].Contains("empty") && index.Problems[0].Contains("values"),
+                "a list with no `values` is named and left out", "the rest of the file is still read");
+            (index, _) = Read(File2(f => f["_lists"]["lists"]["numbers"] = new JObject { ["values"] = new JArray("a", 3) }));
+            check(index.Lists.Count == 2 && index.Problems.Count == 1 && index.Problems[0].Contains("numbers"), "a list holding what is not a text is named and left out", "an entry is a text");
+            (index, _) = Read(File2(f => f["_lists"] = new JObject { ["kinds"] = new JObject { ["values"] = new JArray("a") } }));
+            check(index.Lists.Count == 0 && index.Problems.Count >= 1 && index.Problems[0].Contains("lists"),
+                "a `_lists` with no `lists` object reads no list, and says so", "the shape the prototype used is not the contract's");
+            (index, _) = Read(File2(f =>
+            {
+                f["_lists"]["lists"] = new JObject { ["kinds"] = new JObject { ["values"] = new JArray("Sword") } };
+            }));
+            check(index.Problems.Count == 1 && index.Problems[0].Contains("tiers") && index.Problems[0].StartsWith("Template ", StringComparison.Ordinal),
+                "a template over a list the file does not hold is named: it matches nothing", "the writer's `slot-list-missing`, seen from the reader");
+        }
+
+        private static void ByEvent(Action<bool, string, string> check)
+        {
+            var file = File2();
+            var (index, store) = Read(file);
+            store["[!L*kinds] of [!L*tiers]"] = new TranslationEntry { Value = "[!L*tiers] [!L*kinds]", Tag = "A" };
+            check(index.Templates.Count == 1, "a line is not read before it is told", "events, not searches");
+            index.Added("[!L*kinds] of [!L*tiers]");
+            check(index.Templates.Count == 2 && index.TemplateOf("[!L*kinds] of [!L*tiers]") != null, "a template that arrives is read when it is told", "Added(key)");
+            index.Added("[!L*kinds] of [!L*tiers]");
+            check(index.Templates.Count == 2, "and told twice is read once", "no duplicate");
+            store["Plain"] = new TranslationEntry { Value = "Simple", Tag = "A" };
+            index.Added("Plain");
+            check(index.Templates.Count == 2 && index.Problems.Count == 0, "a line that is no template changes nothing", "an ordinary arrival");
+            store.Remove("[!L*kinds] of [!L*tiers]");
+            index.Rebuild();
+            check(index.Templates.Count == 1, "a file entered again is read from nothing", "Rebuild, as the display's indexes are");
+        }
+
+        private static void TheShowcase(Action<bool, string, string> check)
+        {
+            string path = Find(Path.Combine("website", "tests", "Fixtures", "format-two", "showcase.json"));
+            if (path == null)
+            {
+                check(true, "the web site's showcase fixture is not beside this repository: only the invented files were read", "the main folder holds it, never this repository");
+                return;
+            }
+            var file = JObject.Parse(File.ReadAllText(path));
+            var (index, store) = Read(file);
+            int terms = 0;
+            foreach (var line in store.Values) if (line.Fields != null && line.Fields.Term) terms++;
+            check(index.TermCount == terms && terms >= 4 && index.IsTerm("Star Coin") && !index.IsTerm("Not enough Star Coins!"),
+                "the showcase's terms are the lines that carry the mark", $"{terms} of {store.Count} lines");
+            check(index.FormText("Star Coin", "f1") == "pièces d'étoile" && index.FormText("Star Coin", "0") == "Pièce d'étoile",
+                "and its forms are read", "f1 is the plural, 0 the entry's own");
+            check(index.Problems.Count == 0 && index.Templates.Count == 0, "a file with links and no list has no template and nothing to say", "links are another reading (LinkReading)");
+        }
+
+        private static string Find(string relative)
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null)
+            {
+                string candidate = Path.Combine(dir.FullName, relative);
+                if (System.IO.File.Exists(candidate)) return candidate;
+                dir = dir.Parent;
+            }
+            return null;
+        }
+    }
+}

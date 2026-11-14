@@ -81,6 +81,10 @@ namespace UnityGameTranslator.Core.Checks
             (new Regex(@"\b(?:Panels\.)?StatusOverlay\."), "the overlay's type (a toast is an intent, its tone is UI.ToastTone)"),
         };
 
+        /// <summary>A window's size bound taken from the screen: a ceiling asked with the screen's pixels, or the screen's pixels less a margin.</summary>
+        private static readonly Regex ScreenSizedCeiling = new Regex(
+            @"Calculate(?:Max|Optimal)Panel\w*\([^;]*(?:\bScreen\.(?:width|height)|\bscreenDim\b)|\bScreen\.(?:width|height)\s*-");
+
         private const string EngineTypes =
             @"(GameObject|Text|ButtonRef|InputFieldRef|Toggle|Slider|Image|RectTransform|Color\??|TextAnchor|FontStyle|Vector[234])";
 
@@ -177,6 +181,25 @@ namespace UnityGameTranslator.Core.Checks
                   && !PanelCoupling[0].pattern.IsMatch("TranslatorUIManager.RunOnMainThread(() => x);"),
                 "rule 3 tells a screen from the manager's other services",
                 "RunOnMainThread, TriggerStartupTasks and the like stay callable from a panel");
+
+            // ── Rule 4: a window's ceiling is asked of the canvas, never of the screen's pixels ──
+            // The canvas is the screen over the scaler's factor (1920×1080, Expand): 1080 tall at 720p and at 4K alike on a 16:9 screen.
+            // ⚠ A ceiling of Screen.height was 640 of 1080 at 720p and 2080 of 1080 at 4K (2026-11-14).
+            foreach (var file in Directory.GetFiles(ui, "*.cs", SearchOption.AllDirectories))
+            {
+                string name = Path.GetFileName(file);
+                string source = StripComments(File.ReadAllText(file));
+                bool seen = ScreenSizedCeiling.IsMatch(source);
+                check(!seen, $"{name} bounds no window by the screen's pixels",
+                    seen ? "found: " + ScreenSizedCeiling.Match(source).Value.Trim() : "a ceiling comes from TranslatorPanelBase.CanvasSize");
+            }
+            check(ScreenSizedCeiling.IsMatch("UIStyles.CalculateMaxPanelWidth(Screen.width)")
+                  && ScreenSizedCeiling.IsMatch("int cap = Mathf.Max(measured, Screen.height - 60);")
+                  && ScreenSizedCeiling.IsMatch("UIStyles.CalculateOptimalPanelHeight(content, screenDim.y, min)")
+                  && !ScreenSizedCeiling.IsMatch("UIStyles.CalculateMaxPanelHeight(CanvasSize.y)")
+                  && !ScreenSizedCeiling.IsMatch("float roomHeight = Screen.height / scale - 2f * EdgeMargin;"),
+                "rule 4 sees a ceiling taken from the screen and lets the canvas's through",
+                "a pattern that never matches guards nothing; a size told by the scale is the right source");
 
             // ── The alarm test: the rule must be able to fire ─────────────────
             check(PanelForbidden[2].pattern.IsMatch("var x = UIFactory.CreateLabel(a, b, c);"),

@@ -121,8 +121,8 @@ namespace UnityGameTranslator.Core.UI.Panels
                     Rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, size.y);
                     Rect.anchoredPosition = position;
                 }
-                float width = Mathf.Min(Math.Max(Rect.rect.width, MinWidth), UIStyles.CalculateMaxPanelWidth(Screen.width));
-                float height = Mathf.Min(Math.Max(Rect.rect.height, MinPanelHeight), TallestOnThisScreen);
+                float width = Mathf.Min(Math.Max(Rect.rect.width, MinWidth), UIStyles.CalculateMaxPanelWidth(CanvasSize.x));
+                float height = Mathf.Min(Math.Max(Rect.rect.height, MinPanelHeight), TallestOnCanvas);
                 if (Math.Abs(Rect.rect.width - width) > 0.5f) Rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
                 if (Math.Abs(Rect.rect.height - height) > 0.5f) Rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
                 EnsureValidPosition();
@@ -142,9 +142,9 @@ namespace UnityGameTranslator.Core.UI.Panels
         private Vector2 DefaultSectionSize()
         {
             var floor = _sectionDefaultSize != Vector2.zero ? _sectionDefaultSize : new Vector2(PanelWidth, PanelHeight);
-            var canvas = Owner.RootRect.rect;
-            float height = Math.Max(floor.y, UIStyles.CalculateMaxPanelHeight(canvas.height));
-            float width = Mathf.Min(UIStyles.CalculateMaxPanelWidth(canvas.width), Math.Max(floor.x, height * 1.25f));
+            var canvas = CanvasSize;
+            float height = Math.Max(floor.y, UIStyles.CalculateMaxPanelHeight(canvas.y));
+            float width = Mathf.Min(UIStyles.CalculateMaxPanelWidth(canvas.x), Math.Max(floor.x, height * 1.25f));
             return new Vector2(width, height);
         }
 
@@ -522,10 +522,10 @@ namespace UnityGameTranslator.Core.UI.Panels
                 int measured = Mathf.RoundToInt(_measuredContentHeight);
                 if (HasFlexibleContent)
                 {
-                    // Allow the user to extend the panel up to the screen height minus a small
+                    // Allow the user to extend the panel up to the canvas height minus a small
                     // safety margin so the bottom resize handle stays grabbable.
-                    int screenCap = Mathf.Max(measured, Screen.height - 60);
-                    return screenCap;
+                    int canvasCap = Mathf.Max(measured, Mathf.FloorToInt(CanvasSize.y) - 60);
+                    return canvasCap;
                 }
                 return measured;
             }
@@ -1016,10 +1016,19 @@ namespace UnityGameTranslator.Core.UI.Panels
         }
 
         /// <summary>
-        /// The tallest a window may be on this screen — the same bound the opening size respects,
+        /// The size of the canvas the windows are laid out in, in the units they are sized in. 🔴 Not
+        /// the screen's pixels: the scaler (1920×1080, Expand) makes the canvas the screen over its
+        /// scale, so on a 16:9 screen it is 1920×1080 at 1280×720 and at 3840×2160 alike. A ceiling
+        /// taken from the screen was a window too small at 720p (640 of 1080) and taller than the
+        /// canvas at 4K (2080 of 1080). The same source as <see cref="EnsureValidPosition"/>.
+        /// </summary>
+        protected Vector2 CanvasSize => Owner.RootRect.rect.size;
+
+        /// <summary>
+        /// The tallest a window may be on the canvas — the same bound the opening size respects,
         /// for a panel that works its own ceiling out from its content.
         /// </summary>
-        protected int TallestOnThisScreen => UIStyles.CalculateMaxPanelHeight(Screen.height);
+        protected int TallestOnCanvas => UIStyles.CalculateMaxPanelHeight(CanvasSize.y);
 
         /// <summary>
         /// Asked every tick while the panel is shown, for a screen that shows facts the engine
@@ -1056,8 +1065,8 @@ namespace UnityGameTranslator.Core.UI.Panels
 
         protected void ResizeTo(int height)
         {
-            // What the screen can hold bounds every height this panel gives itself.
-            height = Math.Min(height, TallestOnThisScreen);
+            // What the canvas can hold bounds every height this panel gives itself.
+            height = Math.Min(height, TallestOnCanvas);
             if (Rect == null || Math.Abs(Rect.rect.height - height) < 0.5f) return;
             // 🔴 The hand on the grip wins: the dragger already holds the window between MinHeight
             // and MaxHeight, and a size set under it made the grip jump and let go (2026-10-09).
@@ -1095,7 +1104,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             }
 
             // Use dynamically calculated size if available, otherwise use declared size
-            var screenDim = new Vector2(Screen.width, Screen.height);
+            var canvasDim = CanvasSize;
             if (_hasDynamicSize)
             {
                 // Preserve dynamic size (already calculated)
@@ -1105,8 +1114,8 @@ namespace UnityGameTranslator.Core.UI.Panels
             {
                 // Initial size before dynamic sizing runs
                 Rect.sizeDelta = new Vector2(
-                    Mathf.Min(PanelWidth, UIStyles.CalculateMaxPanelWidth(screenDim.x)),
-                    Mathf.Min(PanelHeight, UIStyles.CalculateMaxPanelHeight(screenDim.y))
+                    Mathf.Min(PanelWidth, UIStyles.CalculateMaxPanelWidth(canvasDim.x)),
+                    Mathf.Min(PanelHeight, UIStyles.CalculateMaxPanelHeight(canvasDim.y))
                 );
             }
 
@@ -1194,7 +1203,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             // « si on change de résolution réinitialisée pour pas se retrouver n'importe comment »).
             // Scaling a place and a size taken on another screen is what landed windows anywhere.
             if (hasPreference && !SavedOnThisScreen(pref, prefs)) hasPreference = false;
-            var screenDim = new Vector2(Screen.width, Screen.height);
+            var canvasDim = CanvasSize;   // a saved place is a place on the canvas, in its units
 
             // Handle position (independent of size). The restored SIZE matters
             // here: a user-resized panel is often taller/wider than the
@@ -1209,8 +1218,8 @@ namespace UnityGameTranslator.Core.UI.Panels
                 float halfHeight = (sizeRestored ? pref.height : PanelHeight) / 2f;
 
                 // Check if saved position would be out of bounds
-                bool positionOutOfBounds = Math.Abs(newX) + halfWidth > screenDim.x / 2f ||
-                                           Math.Abs(newY) + halfHeight > screenDim.y / 2f;
+                bool positionOutOfBounds = Math.Abs(newX) + halfWidth > canvasDim.x / 2f ||
+                                           Math.Abs(newY) + halfHeight > canvasDim.y / 2f;
 
                 if (!positionOutOfBounds)
                 {
@@ -1247,7 +1256,7 @@ namespace UnityGameTranslator.Core.UI.Panels
                 // bound on any size, remembered or not.
                 Rect.sizeDelta = new Vector2(
                     Math.Max(pref.width, MinWidth),
-                    Math.Min(Math.Max(pref.height, MinPanelHeight), TallestOnThisScreen));
+                    Math.Min(Math.Max(pref.height, MinPanelHeight), TallestOnCanvas));
                 _userChoseSize = true;
                 _needsFirstShowSizing = false;
                 _initialSizingComplete = true;
@@ -1664,20 +1673,20 @@ namespace UnityGameTranslator.Core.UI.Panels
                 return;
             }
 
-            var screenDim = new Vector2(Screen.width, Screen.height);
+            var canvasDim = CanvasSize;
 
             // Measure content
             float contentHeight = MeasureContentHeight();
 
-            // Calculate optimal height: min(content, screen-bounded)
+            // Calculate optimal height: min(content, canvas-bounded)
             int optimalHeight = UIStyles.CalculateOptimalPanelHeight(
                 contentHeight,
-                screenDim.y,
+                canvasDim.y,
                 MinPanelHeight
             );
 
-            // Width stays at declared PanelWidth (or screen-bounded if too wide)
-            int optimalWidth = Mathf.Min(PanelWidth, UIStyles.CalculateMaxPanelWidth(screenDim.x));
+            // Width stays at declared PanelWidth (or canvas-bounded if too wide)
+            int optimalWidth = Mathf.Min(PanelWidth, UIStyles.CalculateMaxPanelWidth(canvasDim.x));
 
             // Store and apply dynamic size
             _dynamicSize = new Vector2(optimalWidth, optimalHeight);

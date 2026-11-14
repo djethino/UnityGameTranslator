@@ -54,7 +54,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         /// Never taller than everything shown — every text field showing all it holds — nor than
         /// the screen; before texts are listed, the base's measure of the content.
         /// </summary>
-        public override int MaxHeight => _ceiling > 0 ? Math.Min(Math.Max(_ceiling, MinHeight), TallestOnThisScreen) : base.MaxHeight;
+        public override int MaxHeight => _ceiling > 0 ? Math.Min(Math.Max(_ceiling, MinHeight), TallestOnCanvas) : base.MaxHeight;
 
         /// <summary>
         /// What the window opens at: the body with the list and its fields showing everything
@@ -1159,7 +1159,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         private void FitToTexts()
         {
             BodySized();
-            if (_ceiling > 0 && Rect.rect.height < Math.Min(_ceiling, TallestOnThisScreen) - 0.5f)
+            if (_ceiling > 0 && Rect.rect.height < Math.Min(_ceiling, TallestOnCanvas) - 0.5f)
                 ResizeTo(_ceiling);
         }
 

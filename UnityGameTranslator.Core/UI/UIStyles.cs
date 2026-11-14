@@ -546,30 +546,31 @@ namespace UnityGameTranslator.Core.UI
         #region Dynamic Sizing Helpers
 
         /// <summary>
-        /// Calculates the maximum panel height based on screen dimensions.
+        /// Calculates the maximum panel height from the CANVAS's height (its own units — the margins
+        /// are in them), never the screen's pixels: see TranslatorPanelBase.CanvasSize.
         /// Respects top and bottom margins.
         /// </summary>
-        public static int CalculateMaxPanelHeight(float screenHeight)
+        public static int CalculateMaxPanelHeight(float canvasHeight)
         {
-            return Mathf.Max(MinimumPanelHeight, Mathf.FloorToInt(screenHeight - ScreenMarginTop - ScreenMarginBottom));
+            return Mathf.Max(MinimumPanelHeight, Mathf.FloorToInt(canvasHeight - ScreenMarginTop - ScreenMarginBottom));
         }
 
         /// <summary>
-        /// Calculates the maximum panel width based on screen dimensions.
+        /// Calculates the maximum panel width from the canvas's width, in its own units.
         /// Respects horizontal margins.
         /// </summary>
-        public static int CalculateMaxPanelWidth(float screenWidth)
+        public static int CalculateMaxPanelWidth(float canvasWidth)
         {
-            return Mathf.Max(200, Mathf.FloorToInt(screenWidth - ScreenMarginHorizontal * 2));
+            return Mathf.Max(200, Mathf.FloorToInt(canvasWidth - ScreenMarginHorizontal * 2));
         }
 
         /// <summary>
-        /// Calculates optimal panel height: min(contentHeight, maxScreenHeight).
+        /// Calculates optimal panel height: min(contentHeight, the canvas's maximum).
         /// Never larger than content (no empty space).
         /// </summary>
-        public static int CalculateOptimalPanelHeight(float contentHeight, float screenHeight, int minHeight)
+        public static int CalculateOptimalPanelHeight(float contentHeight, float canvasHeight, int minHeight)
         {
-            int maxHeight = CalculateMaxPanelHeight(screenHeight);
+            int maxHeight = CalculateMaxPanelHeight(canvasHeight);
             // Never larger than content (no void), never smaller than min, never larger than screen allows
             return Mathf.Clamp(Mathf.CeilToInt(contentHeight), minHeight, maxHeight);
         }

@@ -56,7 +56,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         /// under them — "agrandir la fenêtre crée du vide". The ceiling is the same measure as the
         /// floor with every list at its whole content; before it is known, the base's own answer.
         /// </summary>
-        public override int MaxHeight => _ceiling > 0 ? Math.Min(_ceiling, TallestOnThisScreen) : base.MaxHeight;
+        public override int MaxHeight => _ceiling > 0 ? Math.Min(_ceiling, TallestOnCanvas) : base.MaxHeight;
 
         /// <summary>
         /// What the panel opens at: the body with every list showing everything it holds.

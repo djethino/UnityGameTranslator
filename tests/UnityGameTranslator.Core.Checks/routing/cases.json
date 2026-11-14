@@ -1171,10 +1171,10 @@
     },
     {
       "id": "template/a-template-a-file-already-holds-is-no-longer-written-back",
-      "why": "a file made before the rule holds the template's translation: nothing is deleted from it, but once the game is seen expanding the template, that translation no longer reaches the screen — written back, the game could not expand its own text",
+      "why": "a file made before the rule holds the template's translation: nothing is deleted from it, but once the game is seen expanding the template, that translation no longer reaches the screen — written back, the game could not expand its own text. Since the tick: held until the game's frame is over, even the first time, before any expansion was seen (a file answers at once: written then, the game read the keyword back and could not expand it). The finished line is still sent, until the expansion rung answers it",
       "file": {"*Activate* ({0}): Add {1} *Power*.": "*Activer* ({0}) : ajoute {1} *Puissance*."},
       "steps": [
-        {"f": 5, "t": 1.0, "c": 1, "write": "*Activate* ({0}): Add {1} *Power*.", "shows": "*Activer* ({0}) : ajoute {1} *Puissance*."},
+        {"f": 5, "t": 1.0, "c": 1, "write": "*Activate* ({0}): Add {1} *Power*.", "shows": "*Activate* ({0}): Add {1} *Power*."},
         {"f": 5, "t": 1.0, "c": 1, "write": "*Activate* (2): Add 3 *Power*.", "shows": "*Activate* (2): Add 3 *Power*."},
         {"f": 5, "t": 1.0, "c": 1, "write": "<color=#FFB95D>Activate</color> (<color=#F4FF58>2</color>): Add <color=#F4FF58>3</color> <color=#E72F4D>Power</color>.", "shows": "<color=#FFB95D>Activate</color> (<color=#F4FF58>2</color>): Add <color=#F4FF58>3</color> <color=#E72F4D>Power</color>."},
         {"f": 60, "t": 2.0, "tick": true},
@@ -1295,6 +1295,51 @@
         { "f": 12, "t": 11.00, "write": "Zorp 1211 | Time 41" }
       ],
       "keptCuts": 3
+    },
+    {
+      "id": "template/a-known-template-the-game-leaves-as-it-is-elsewhere-is-translated-at-the-tick",
+      "why": "the game fills the numbers of a line in a tooltip — so it is a known template — but never dresses its keyword (the asterisks stay shown even once the numbers are in): the finished state still holds them, and the same line shows raw on another component. Left as it is at the end of the game's frame, it is not being expanded, and gets its translation then; never sent",
+      "file": { "When the foe's *Frost* is [!v*0], deal [!v*1] damage.": "Quand le *Givre* de l'ennemi est à [!v*0], inflige [!v*1] dégâts." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "When the foe's *Frost* is {0}, deal {1} damage.", "shows": "When the foe's *Frost* is {0}, deal {1} damage." },
+        { "f": 5, "t": 1.0, "c": 1, "write": "When the foe's *Frost* is 0, deal 10 damage.", "shows": "When the foe's *Frost* is 0, deal 10 damage." },
+        { "f": 6, "t": 1.02, "c": 1, "tick": true, "shows": "Quand le *Givre* de l'ennemi est à 0, inflige 10 dégâts." },
+        { "f": 9, "t": 1.1, "c": 2, "write": "When the foe's *Frost* is 4, deal 1 damage.", "shows": "When the foe's *Frost* is 4, deal 1 damage." },
+        { "f": 10, "t": 1.12, "c": 2, "tick": true, "shows": "Quand le *Givre* de l'ennemi est à 4, inflige 1 dégâts." }
+      ],
+      "queued": []
+    },
+    {
+      "id": "template/a-line-holding-a-keyword-the-game-dresses-is-never-answered",
+      "why": "the other side of the line above: a keyword the game has dressed somewhere (`*Ember*`) is the game's to resolve wherever it stands — the same line raw on another component is a state on its way, and an answer written there is what the game would read back without its keyword",
+      "file": { "*Ember* ([!v*0]): Add [!v*1] *Power*.": "*Braise* ([!v*0]) : ajoute [!v*1] *Puissance*." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "*Ember* (2): Add 3 *Power*.", "shows": "*Ember* (2): Add 3 *Power*." },
+        { "f": 5, "t": 1.0, "c": 1, "write": "<color=#FFB95D>Ember</color> (<color=#F4FF58>2</color>): Add <color=#F4FF58>3</color> <color=#E72F4D>Power</color>." },
+        { "f": 9, "t": 1.1, "c": 2, "write": "*Ember* (4): Add 1 *Power*.", "shows": "*Ember* (4): Add 1 *Power*." },
+        { "f": 10, "t": 1.12, "c": 2, "tick": true, "shows": "*Ember* (4): Add 1 *Power*." }
+      ]
+    },
+    {
+      "id": "template/a-line-with-a-lone-asterisk-is-answered-at-the-end-of-the-frame",
+      "why": "a text holding a token of the game's — here one asterisk, a bullet the game may turn into something — is not answered at the write: the game reads the component back in the same frame. It is written at the end of the frame, if the component still shows it; and written again, it is answered at once",
+      "file": { "* Door opened": "* Porte ouverte" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "* Door opened", "shows": "* Door opened" },
+        { "f": 6, "t": 1.02, "c": 1, "tick": true, "shows": "* Porte ouverte" },
+        { "f": 7, "t": 1.04, "c": 1, "write": "* Door opened", "shows": "* Porte ouverte" }
+      ],
+      "queued": []
+    },
+    {
+      "id": "template/a-held-text-is-forgotten-when-the-component-shows-another-at-the-tick",
+      "why": "the answer held for the end of the frame is written only where the component still shows the text it answers: the game wrote something else in the same frame — nothing is written over it, and the hold is spent",
+      "file": { "* Door opened": "* Porte ouverte" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "* Door opened", "shows": "* Door opened" },
+        { "f": 5, "t": 1.0, "c": 1, "write": "Nothing to say" , "shows": "Nothing to say" },
+        { "f": 6, "t": 1.02, "c": 1, "tick": true, "shows": "Nothing to say" }
+      ]
     }
   ]
 }

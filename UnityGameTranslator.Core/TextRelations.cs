@@ -242,6 +242,33 @@ namespace UnityGameTranslator.Core
             return n;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex StarToken =
+            new System.Text.RegularExpressions.Regex(@"\*([^*{}\[\]\n]+)\*");
+
+        /// <summary>
+        /// The words the game still has between its asterisks (`*Word*` → `Word`), markup and our own placeholders set aside
+        /// as TokensLeft does. Which of them the game resolves is a fact read from what it does: some it dresses, some it
+        /// shows as they are (`*sigh*`).
+        /// </summary>
+        public static System.Collections.Generic.List<string> StarWords(string text)
+        {
+            var words = new System.Collections.Generic.List<string>();
+            if (string.IsNullOrEmpty(text) || text.IndexOf('*') < 0) return words;
+            foreach (System.Text.RegularExpressions.Match m in StarToken.Matches(DropOwnPlaceholders(Markup.Strip(text))))
+                words.Add(m.Groups[1].Value);
+            return words;
+        }
+
+        /// <summary>How many of the game's holes (`{`) are still standing, counted as TokensLeft counts them.</summary>
+        public static int HolesLeft(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return 0;
+            string bare = Markup.Strip(text);
+            int n = 0;
+            for (int i = 0; i < bare.Length; i++) if (bare[i] == '{') n++;
+            return n;
+        }
+
         /// <summary>Remove `[!v*N]` — ours, standing exactly where a number was. (Tags are not slots in a key: they stay as the game wrote them.)</summary>
         private static string DropOwnPlaceholders(string text)
         {

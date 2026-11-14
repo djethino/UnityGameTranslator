@@ -102,6 +102,7 @@ namespace UnityGameTranslator.Core.Checks
                     AnswersUpTo(f);
                     int before = host.Queued.Count;
                     router.ProcessStabilizedTypewriting();
+                    router.SettleTokenTexts();
                     for (int i = before; i < host.Queued.Count; i++)
                         causes[host.Queued[i].Text] = $"f={f} the stabiliser sent what it had held";
 

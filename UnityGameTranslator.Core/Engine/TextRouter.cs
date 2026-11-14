@@ -207,6 +207,9 @@ namespace UnityGameTranslator.Core
             public object Target;
 
             // --- What the game last wrote, and what we last showed ---
+            public string LastWithTokens;   // the game's last text here still holding tokens of its own (TextRouter.Tokens)
+            public string SettledTokens;    // the last such text answered here at the end of a frame: written again, answered at once
+            public bool FillsHoles;         // the game filled its holes (`{0}`) here once: a text still holding one is never answered here
             public string LastRaw;          // pre-translation, for delta computation
             public string LastTranslated;   // for display: translatedBase + translatedDelta
 
@@ -330,6 +333,7 @@ namespace UnityGameTranslator.Core
             _assembledSources.Clear();
             _layoutResults.Clear();
             _spreadLines.Clear();
+            _heldForTokens.Clear();   // the components of the scene are gone; `_resolvedWords` is a fact about the GAME and stays
             // The cuts the display rung kept of the texts of this scene: keyed by text like the tables above.
             _host.GameDisplay?.ForgetKeptCuts();
         }
@@ -342,6 +346,7 @@ namespace UnityGameTranslator.Core
         {
             _componentState.Remove(id);
             _typewritingPending.Remove(id);
+            _heldForTokens.Remove(id);
         }
 
         /// <summary>

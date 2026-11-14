@@ -151,7 +151,10 @@ namespace UnityGameTranslator.Core.Checks
                     // and writes it back with its next part.
                     host.GameWrites(box, box.Shown + (string)step["append"]);
                 else if (step["tick"] != null)
+                {
                     router.ProcessStabilizedTypewriting();
+                    router.SettleTokenTexts();
+                }
                 else if (step["refresh"] != null)
                     // A refresh sets again what the component holds (the scanner's sweep, an Apply
                     // in the Fonts tab): our own output coming back through the setter.

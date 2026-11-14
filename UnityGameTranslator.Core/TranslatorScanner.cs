@@ -3288,6 +3288,9 @@ namespace UnityGameTranslator.Core
             // Check for stabilized typewriting texts and trigger their translation
             TranslatorCore.Router.ProcessStabilizedTypewriting();
 
+            // The answers held for the game's own tokens, once its frame is over (TextRouter.Tokens)
+            TranslatorCore.Router.SettleTokenTexts();
+
             // 🔴 **The two automatic redraws go through the spread, never one frame** (2026-09-27).
             // They were immediate on the belief that they were cheap once they only rebuilt what
             // changed; measured on a large IL2CPP game, translations landing after a shop list

@@ -23,6 +23,9 @@ namespace UnityGameTranslator.Core
             // Don't split multiline - treat as single unit for proper component tracking
             // (IsNumericOrSymbol check is in TranslateSingle — no need to call twice)
             string result = TranslateSingle(text, component, isOwnUI, skipTypewriting, skipQueueing);
+            // the game's own tokens still in it: answered once the game has had its turn (TextRouter.Tokens)
+            if (result != text && HeldForTokens(text, result, component, component != null ? _host.IdOf(component) : -1, isOwnUI))
+                return text;
             if (result != text)
             {
                 _host.CountTranslated();
@@ -82,7 +85,10 @@ namespace UnityGameTranslator.Core
             // forgot to say so left the reveal holding a fragment it then sent to the model — see
             // NoteTextSeen for what that cost, measured.
             if (compId != -1)
+            {
                 NoteTextSeen(compId, text);
+                NoteExpansion(compId, text);
+            }
 
             // 🔴 A template the game expands in place is never written back, whatever the cache
             // holds. This is what makes the rule deterministic — the withdrawal from the queue is
@@ -91,8 +97,14 @@ namespace UnityGameTranslator.Core
             //
             // ⚠ Before every lookup, since it is a lookup ANSWERING that does the damage. The
             // test inside costs nothing on the games that never do this.
-            if (IsExpandedInPlace(text))
+            // ⚠ …unless the game left it as it is on THIS component: the same template expanded in a tooltip may be shown
+            // raw elsewhere, and stayed in the source language for good. Looked at again at the end of the game's frame
+            // (TextRouter.Tokens), answered then.
+            if (IsExpandedInPlace(text) && !ReferenceEquals(text, _settlingTemplate) && !SettledHere(compId, text))
+            {
+                if (!isOwnUI && component != null && compId != -1 && !LeftToTheGame(compId, text)) _heldForTokens[compId] = (component, text, null);
                 return text;
+            }
 
             // 🔴 The beginning of a longer text of the file, on a component whose reveal has just grown to it: left
             // as the game writes it, whatever the lookups below would make of it (TypingABeginning). The reveal

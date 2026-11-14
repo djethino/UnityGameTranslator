@@ -20,22 +20,22 @@ namespace UnityGameTranslator.Core
         // per answer.
 
         private readonly List<string> _sortedKeys = new List<string>();
-        private readonly HashSet<string> _sortedKnown = new HashSet<string>(StringComparer.Ordinal);
         private bool _sortedKeysInOrder = true;
 
         private void ClearTyping()
         {
             _sortedKeys.Clear();
-            _sortedKnown.Clear();
             _sortedKeysInOrder = true;
         }
 
         private void EnterTyping(string key)
         {
-            if (!_sortedKnown.Add(key)) return;
+            // A whole file is entered key by key from a dictionary: unique, and put in order once at the end. A key that
+            // arrives later may already be there (a line put again), which the order itself says.
             if (!_sortedKeysInOrder) { _sortedKeys.Add(key); return; }
             int at = _sortedKeys.BinarySearch(key, StringComparer.Ordinal);
-            _sortedKeys.Insert(at >= 0 ? at : ~at, key);
+            if (at >= 0) return;
+            _sortedKeys.Insert(~at, key);
         }
 
         /// <summary>A whole file is being entered: the keys are put in order once, when it is done, not one by one.</summary>

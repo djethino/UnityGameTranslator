@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
 
 namespace UnityGameTranslator.Core.Checks
 {
@@ -185,6 +186,25 @@ namespace UnityGameTranslator.Core.Checks
             check(allRight,
                 $"MEASURED on {lines} synthetic lines: {report}the indexes of the whole file made once in {indexMs:F0} ms, {indexMb} MB allocated and {retainedMb} MB RETAINED; one line added {addMs:F3} ms",
                 "Composed answers only when every piece is known; its cost grows with the text, once per text and per change of the file, then it is read from a table");
+
+            // 🔴 The indexes are all made AT LOAD (nothing at the first use: a spike in the game is worse than the same cost
+            // in a load), so they are held to the cost of the load itself: what reading THE SAME FILE costs, measured here
+            // in the same process — never a number of milliseconds of one machine. Written 2026-11-14 on the lead's ruling
+            // (analyse/smart-suivi-mod.md « Chargement »): the indexes cost half of what reading the file costs, at most,
+            // in time and in what they allocate.
+            var json = new JObject();
+            TranslationFileEntries.WriteInto(json, store);
+            string fileText = json.ToString(Newtonsoft.Json.Formatting.None);
+            GC.Collect();
+            long readAllocated0 = GC.GetAllocatedBytesForCurrentThread();
+            var readWatch = System.Diagnostics.Stopwatch.StartNew();
+            var reread = TranslationFileEntries.ReadAll(JObject.Parse(fileText));
+            double readMs = readWatch.Elapsed.TotalMilliseconds;
+            long readMb = (GC.GetAllocatedBytesForCurrentThread() - readAllocated0) / 1048576;
+            GC.KeepAlive(reread);
+            check(indexMs * 2 <= readMs && indexMb * 2 <= readMb,
+                $"the indexes cost at most half of reading the same file: {indexMs:F0} ms and {indexMb} MB against {readMs:F0} ms and {readMb} MB",
+                "built at load, so the load pays them — and a load already blocks the game's main thread; this ceiling is what keeps the next rung from doubling it unnoticed");
         }
 
         private static void TheDoorsTellTheIndex(Action<bool, string, string> check)

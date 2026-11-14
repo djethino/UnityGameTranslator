@@ -50,14 +50,14 @@ namespace UnityGameTranslator.Core
         // The pieces: the line's flat text of an entry → its key, by the length of that flat text. Entered by key,
         // and re-entered when the key's line changes (its translation decides whether it is a piece at all).
         private readonly Dictionary<int, Dictionary<string, string>> _pieces = new Dictionary<int, Dictionary<string, string>>();
-        private readonly Dictionary<string, string> _pieceFlatOf = new Dictionary<string, string>(StringComparer.Ordinal);   // key → its flat text
         private readonly HashSet<string> _wrapped = new HashSet<string>(StringComparer.Ordinal);                              // keys whose piece is their inside
         private int[] _pieceLengths = new int[0];
         private bool _pieceLengthsStale;
 
         // Whether the target language spaces what the source glues, measured on the file — kept as a sum over the keys.
-        private readonly Dictionary<string, (int ToTarget, int ToSource, int KeysSpaced, int ValuesSpaced)> _spacingOf =
-            new Dictionary<string, (int, int, int, int)>(StringComparer.Ordinal);
+        // One byte a key: the four counts it adds are each 0 or 1.
+        private readonly Dictionary<string, byte> _spacingOf = new Dictionary<string, byte>(StringComparer.Ordinal);
+        private const byte ToTargetBit = 1, ToSourceBit = 2, KeySpacedBit = 4, ValueSpacedBit = 8;
         private int _toTarget, _toSource, _keysSpaced, _valuesSpaced;
 
         // Cuts already made: the same tooltip is rewritten every frame. Forgotten with every change of the file.
@@ -75,7 +75,7 @@ namespace UnityGameTranslator.Core
 
         private void ClearComposed()
         {
-            _pieces.Clear(); _pieceFlatOf.Clear(); _wrapped.Clear();
+            _pieces.Clear(); _wrapped.Clear();
             _pieceLengths = new int[0]; _pieceLengthsStale = false;
             _spacingOf.Clear(); _toTarget = _toSource = _keysSpaced = _valuesSpaced = 0;
             ForgetCuts();
@@ -97,7 +97,7 @@ namespace UnityGameTranslator.Core
                 bool inKey = key.IndexOf(' ') >= 0, inValue = entry.ShownOrValue.IndexOf(' ') >= 0;
                 int a = !inKey && inValue ? 1 : 0, b = inKey && !inValue ? 1 : 0;
                 int ks = SpacesWords(key) ? 1 : 0, vs = SpacesWords(entry.ShownOrValue) ? 1 : 0;
-                _spacingOf[key] = (a, b, ks, vs);
+                _spacingOf[key] = (byte)(a * ToTargetBit | b * ToSourceBit | ks * KeySpacedBit | vs * ValueSpacedBit);
                 _toTarget += a; _toSource += b; _keysSpaced += ks; _valuesSpaced += vs;
             }
 
@@ -109,13 +109,13 @@ namespace UnityGameTranslator.Core
             if (pieceText == null) return;   // an entry holding tags of its own inside: its tranche
             string value = entry.ShownOrValue;
             if (tagged && Inside(value) == null) return;
-            string flat = Flatten(pieceText, out _);
+            string flat = Flatten(pieceText);
             if (!HasContent(flat)) return;
 
             // A piece carrying the game's glue at an edge keeps it only when its translation keeps glue there too:
             // `武器/` « Armes » lost the slash, `解锁需要:` « Déverrouillage requis : » kept its colon — the first is no piece.
             bool EdgeGlue(string f, int at) => f[at] != Slot && !IsContent(f, at);
-            string flatValue = Flatten(tagged ? Inside(value) ?? value : value, out _);
+            string flatValue = Flatten(tagged ? Inside(value) ?? value : value);
             if (flatValue.Length == 0
                 || EdgeGlue(flat, 0) && !EdgeGlue(flatValue, 0)
                 || EdgeGlue(flat, flat.Length - 1) && !EdgeGlue(flatValue, flatValue.Length - 1)) return;
@@ -123,15 +123,16 @@ namespace UnityGameTranslator.Core
             if (!_pieces.TryGetValue(flat.Length, out var byText)) { _pieces[flat.Length] = byText = new Dictionary<string, string>(StringComparer.Ordinal); _pieceLengthsStale = true; }
             if (byText.ContainsKey(flat)) return;   // the first entry holding these words keeps them
             byText[flat] = key;
-            _pieceFlatOf[key] = flat;
             if (tagged) _wrapped.Add(key);
         }
 
         private void LeavePiece(string key)
         {
-            if (!_pieceFlatOf.TryGetValue(key, out var flat)) return;
-            _pieceFlatOf.Remove(key);
+            // The flat text a key would be entered under comes from the key alone, so it is not kept beside it.
             _wrapped.Remove(key);
+            string pieceText = key.IndexOf('<') >= 0 && Markup.Extract(key, out var tags) != null && tags.Count > 0 ? Inside(key) : key;
+            if (pieceText == null) return;
+            string flat = Flatten(pieceText);
             if (_pieces.TryGetValue(flat.Length, out var byText) && byText.TryGetValue(flat, out var holder) && holder == key)
             {
                 byText.Remove(flat);
@@ -143,7 +144,7 @@ namespace UnityGameTranslator.Core
         {
             if (!_spacingOf.TryGetValue(key, out var was)) return;
             _spacingOf.Remove(key);
-            _toTarget -= was.ToTarget; _toSource -= was.ToSource; _keysSpaced -= was.KeysSpaced; _valuesSpaced -= was.ValuesSpaced;
+            _toTarget -= was & ToTargetBit; _toSource -= (was & ToSourceBit) >> 1; _keysSpaced -= (was & KeySpacedBit) >> 2; _valuesSpaced -= (was & ValueSpacedBit) >> 3;
         }
 
         private int[] PieceLengths()
@@ -285,7 +286,7 @@ namespace UnityGameTranslator.Core
             foreach (string line in normalizedText.Split('\n'))
             {
                 // a line with nothing to cut (empty, or tags alone) is glue, shown as it is
-                if (!HasContent(Flatten(line, out _))) { parts.Add(line); continue; }
+                if (!HasContent(Flatten(line))) { parts.Add(line); continue; }
                 string memoKey = (unknownWords ? "1" : "0") + line;
                 if (!_lineMemo.TryGetValue(memoKey, out var known))
                 {
@@ -352,7 +353,7 @@ namespace UnityGameTranslator.Core
             bool Opens(string nextFlat, string start) => start.Length == 0 || nextFlat.StartsWith(start, StringComparison.Ordinal);
             for (int l = 0; l + 1 < lines.Length; l++)
             {
-                string flat = Flatten(lines[l], out _), nextFlat = Flatten(lines[l + 1], out _);
+                string flat = Flatten(lines[l]), nextFlat = Flatten(lines[l + 1]);
                 foreach (int len in _crossEndLengths)
                 {
                     if (len > flat.Length) break;
@@ -535,6 +536,10 @@ namespace UnityGameTranslator.Core
             }
             return null;
         }
+
+        /// <summary>The flat text alone. A text with no tag and no slot IS its flat text: nothing is built (nearly every key).</summary>
+        private static string Flatten(string text)
+            => text.IndexOf('<') < 0 && text.IndexOf('[') < 0 ? text : Flatten(text, out _);
 
         /// <summary>Number slots and tags each made one glue character; <paramref name="map"/>[i] is where flat character i starts in the text (and map[flat.Length] its end).</summary>
         private static string Flatten(string text, out int[] map)

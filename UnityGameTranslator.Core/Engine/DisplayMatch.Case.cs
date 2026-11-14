@@ -23,20 +23,34 @@ namespace UnityGameTranslator.Core
         // the whole mod is generated from (UnicodeInfo.ToUpper / ToLower), never a language's rule nor the
         // runtime's: the same answer in every game, for every language.
 
-        // The key in capitals → the keys that read so. Only a key with a letter that has case is entered.
-        private readonly Dictionary<string, List<string>> _byCase = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        // The key in capitals → the keys that read so. Only a key with a letter that has case is entered. Nearly every
+        // capitals form has ONE key: it is held as a bare string, and only the ones that collide have a list.
+        private readonly Dictionary<string, string> _byCase = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<string>> _byCaseMore = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
         // Tags (<b>, <color=…>) and slots ([!v*0]…): kept as written.
         private static readonly Regex NotCased = new Regex(@"<[^<>]*>|\[![^\]]*\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-        private void ClearCase() => _byCase.Clear();
+        private void ClearCase() { _byCase.Clear(); _byCaseMore.Clear(); }
 
         private void EnterCase(string key)
         {
             if (!HasCase(key)) return;
             string capitals = Recase(key, UnicodeInfo.ToUpper);
-            if (!_byCase.TryGetValue(capitals, out var keys)) _byCase[capitals] = keys = new List<string>();
-            if (!keys.Contains(key)) keys.Add(key);
+            if (capitals == key) capitals = key;   // already in capitals: one string, not two
+            if (!_byCase.TryGetValue(capitals, out var first)) { _byCase[capitals] = key; return; }
+            if (first == key) return;
+            if (!_byCaseMore.TryGetValue(capitals, out var more)) _byCaseMore[capitals] = more = new List<string>();
+            if (!more.Contains(key)) more.Add(key);
+        }
+
+        /// <summary>The keys that read as these capitals, the first to arrive first.</summary>
+        private List<string> KeysInCapitals(string capitals)
+        {
+            if (!_byCase.TryGetValue(capitals, out var first)) return null;
+            var keys = new List<string> { first };
+            if (_byCaseMore.TryGetValue(capitals, out var more)) keys.AddRange(more);
+            return keys;
         }
 
         /// <summary>The text outside its tags and slots; the text itself, with no copy, when it has none.</summary>
@@ -82,7 +96,8 @@ namespace UnityGameTranslator.Core
 
             lock (_gate)
             {
-                if (!_byCase.TryGetValue(Recase(normalizedText, UnicodeInfo.ToUpper), out var keys)) return null;
+                var keys = KeysInCapitals(Recase(normalizedText, UnicodeInfo.ToUpper));
+                if (keys == null) return null;
 
                 bool capitals = AllCapitals(normalizedText);
                 bool small = AllSmall(normalizedText);

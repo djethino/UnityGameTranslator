@@ -1447,6 +1447,62 @@
         { "f": 5, "t": 1.0, "c": 1, "write": "Pay <color=#59C8FF>Toll</color><color=#59C8FF><sprite=\"buff\" name=pay></color>: take the coins.", "shows": "Payer <color=#59C8FF>Péage</color><color=#59C8FF><sprite=\"buff\" name=pay></color> : prendre les pièces." }
       ],
       "queued": []
+    },
+    {
+      "id": "token/a-number-slot-the-game-fills-with-a-word-is-answered-with-that-words-translation",
+      "why": "the same `string.Format` fills some `{0}` with a number and some with a word: `Mode: {0}` shown `Mode: Story`. The key's slot takes the word, which the file translates, and the translation of the key is given back with it",
+      "file": { "Mode: [!v*0]": "Mode : [!v*0]", "Story": "Histoire" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "Mode: Story", "shows": "Mode : Histoire" } ],
+      "queued": []
+    },
+    {
+      "id": "token/a-hole-that-holds-a-word-no-entry-knows-is-not-answered",
+      "why": "a slot may hold a number, a text the file translates, a variable the mod declares — not any word: answered, the unknown word would be inside a translated sentence. The line is left to the rest of the ladder (and sent)",
+      "file": { "Mode: [!v*0]": "Mode : [!v*0]", "Story": "Histoire" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "Mode: Quux", "shows": "Mode: Quux" }, { "f": 60, "t": 2.0, "tick": true } ],
+      "queued": [ "Mode: Quux" ]
+    },
+    {
+      "id": "token/an-open-text-slot-answers-by-the-file-and-the-version-by-its-number",
+      "why": "a key with a number slot and an open text slot (`[!T*0]`, a text the file translates on its own): the version number is a slot of the line, the text after it is looked up",
+      "file": { "Game v[!v*0]-[!T*0]": "Jeu v[!v*0]-[!T*0]", "early access": "accès anticipé" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "Game v12-early access", "shows": "Jeu v12-accès anticipé" } ],
+      "queued": []
+    },
+    {
+      "id": "token/a-known-word-that-ends-inside-a-word-is-not-a-hole",
+      "why": "`[!v*0]b` (a number and its unit) shown `Tab`: the slot would hold `Ta`, which the file translates — and the answer would be the name of a key cut in two. A text the file translates must be a whole word of the line: Unicode's line breaking has no opportunity between `a` and `b`. The prototype answered it",
+      "file": { "[!v*0]b": "[!v*0]b", "Ta": "Plateau" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "Tab", "shows": "Tab" }, { "f": 60, "t": 2.0, "tick": true } ],
+      "queued": [ "Tab" ]
+    },
+    {
+      "id": "token/a-known-name-followed-by-another-character-of-a-script-that-breaks-between-characters-is-a-hole",
+      "why": "the other side of the line above: where the script breaks between its characters, a name ends where the next character begins, whatever follows — the rule is Unicode's line breaking, not a script's",
+      "file": { "さくら": "Sakura", "[!v*0]の本": "Livre de [!v*0]" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "さくらの本", "shows": "Livre de Sakura" } ],
+      "queued": []
+    },
+    {
+      "id": "token/the-template-with-more-fixed-text-wins",
+      "why": "two keys fit the line (`Go {0} now` with the hole `Story`, `Go {0}` with the hole `Story now`, both texts the file translates): the one that holds more fixed text is the more specific — and the file lists it first, so that taking the last that fits would take the other",
+      "file": { "Go [!v*0] now": "Allez [!v*0] maintenant", "Go [!v*0]": "Aller [!v*0]", "Story": "Histoire", "Story now": "Histoire maintenant" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "Go Story now", "shows": "Allez Histoire maintenant" } ],
+      "queued": []
+    },
+    {
+      "id": "token/the-keys-own-tags-stand-for-the-tags-the-game-shows",
+      "why": "a game writes its own markup in its files and turns it into the engine's before showing it: the key's `<b>` is shown `<color=…>`. Each tag of the key stands for a tag of its kind, and the shown one is put back where the translation has the key's",
+      "file": { "<b>Rank: [!v*0]</b>": "<b>Rang : [!v*0]</b>", "Gold": "Or" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "<color=#FFFFFF>Rank: Gold</color>", "shows": "<color=#FFFFFF>Rang : Or</color>" } ],
+      "queued": []
+    },
+    {
+      "id": "token/a-template-with-only-slots-for-fixed-text-matches-nothing",
+      "why": "`[!v*0] [!v*1]` holds no letter or digit of its own: it would match every line of two words (here it would swap two known words) — it is no template: the two words are composed, in their order",
+      "file": { "[!v*0] [!v*1]": "[!v*1] [!v*0]", "Story": "Histoire", "Gold": "Or" },
+      "steps": [ { "f": 5, "t": 1.0, "c": 1, "write": "Story Gold", "shows": "Histoire Or" } ],
+      "queued": []
     }
   ]
 }

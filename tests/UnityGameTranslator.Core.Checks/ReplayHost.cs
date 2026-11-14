@@ -162,6 +162,9 @@ namespace UnityGameTranslator.Core.Checks
         }
 
         /// <summary>An entry exactly as a loaded file keyed it.</summary>
+        /// <summary>The file has been put in, as the game does when it loads one: the indexes are made whole (what arrives later is told line by line).</summary>
+        public void FileLoaded() => DisplayMatch.For(_store).Rebuild();
+
         public void AddEntry(string key, TranslationEntry entry)
         {
             _store[key] = entry;

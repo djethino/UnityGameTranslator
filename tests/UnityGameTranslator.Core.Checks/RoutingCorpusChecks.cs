@@ -120,6 +120,7 @@ namespace UnityGameTranslator.Core.Checks
             if (c["file"] is JObject fileEntries)
                 foreach (var kv in fileEntries)
                     host.Add(kv.Key, (string)kv.Value);
+            host.FileLoaded();
 
             var boxes = new Dictionary<long, ReplayBox>();
             ReplayBox BoxOf(long cid)

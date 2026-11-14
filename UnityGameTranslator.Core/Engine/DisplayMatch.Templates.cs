@@ -1,0 +1,493 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Core.TextShaping;
+
+namespace UnityGameTranslator.Core
+{
+    public sealed partial class DisplayMatch
+    {
+        // === Rung "token": a key with holes the game fills ===
+        //
+        // `模式: {0}` is shown `模式: 剧情模式`: no key equals what is shown. A key holding a number slot (`[!v*N]`) or an open
+        // text slot (`[!T*N]`) is a TEMPLATE: the fixed text of the key must be in the shown line, each hole takes what the game
+        // put there, and the translation of the key is given back with each hole filled — by that text's own translation when the
+        // file knows it (a name the game stores in a list: the glossary). A number slot of the key may hold a number slot of the
+        // line, or a word: the same `string.Format` fills some `{0}` with a number and some with a word.
+        //
+        // What a hole may hold is judged (SlotsHold): a slot of the line, a text the file translates, a variable the mod declares,
+        // or what stands for a number where there is none (`-`). 🔴 **And a text the file translates must be a WHOLE word of the
+        // line: it never ends where a word goes on** (`Ta` + `b` of `[!v*0]b` made « 塔b » of the name of a key, `Tab`, in the
+        // prototype). The cut is read from Unicode's line breaking (UAX #14), as the composition's pieces are: a script that
+        // breaks between its characters (a name followed by `对`) is cut anywhere, a word of letters is not.
+        //
+        // The holes of a LIST (`[!L*name]`), the game's own tokens, and a word no entry knows kept as shown (nothing translates)
+        // are other tranches: nothing of the format 2 is read here.
+        //
+        // Indexed by EVENT, never searched whole: the anchors (the longest fixed text of each key) go into one automaton made with
+        // the file (<see cref="AnchorAutomaton"/>: a text is read once whatever the number of templates); a key that arrives
+        // afterwards waits in a short list read beside it, until the scene changes (SceneChanged) and the automaton is made again.
+
+        internal sealed class Template
+        {
+            public string Key;
+            public int Sequence;                 // the order the keys were met in: of two templates as specific, the first wins
+            public string Anchor;                // the longest run of fixed text outside the key's tags
+            public int FixedLength;
+            // What follows is worked out the first time an anchor puts the template forward (Prepare), not for every key of the
+            // file at load: a file holds thousands of them and a text tries a few.
+            public bool Prepared, Dead;
+            public List<string> Order;           // the hole of each position, as the key writes it
+            public List<string> Tags;            // the key's tags, in order: each stands for a tag of its kind in the shown line
+            public TemplatePattern Pattern;
+            public List<int> Touching;           // the holes of two slots touching (`{3}{0}`): the cut is searched
+            public int Breaks;
+            public bool MoreLines;
+            /// <summary>Which of two templates a line matches is the more specific: more fixed text.</summary>
+            public int Specificity => FixedLength * 2;
+            /// <summary>Whether a text with this many line breaks can fill the template whole (a final break may stand outside: `$` matches before it).</summary>
+            public bool LinesAllow(int textBreaks, bool endsOnBreak) => textBreaks == Breaks || (endsOnBreak && textBreaks - 1 == Breaks) || (textBreaks > Breaks && MoreLines);
+        }
+
+        private readonly Dictionary<string, Template> _templateOf = new Dictionary<string, Template>(StringComparer.Ordinal);
+        private readonly List<Template> _templatesBySequence = new List<Template>();
+        private AnchorAutomaton _anchors = new AnchorAutomaton();       // the templates met when the file was entered
+        private int _anchored;                                           // how many templates (by sequence) the automaton holds
+        private readonly List<Template> _arrivedTemplates = new List<Template>();   // the ones that came after, read beside it
+        private readonly ShapedMemo<string> _tokenMemo = new ShapedMemo<string>();
+        private readonly ShapedMemo<string> _textOfMemo = new ShapedMemo<string>();
+        private int _textDepth;
+
+        private static readonly char[] MarkupSigns = { '<', '>', '\n' };   // what a value standing for a number never holds
+
+        private void ClearTemplates()
+        {
+            _templateOf.Clear(); _templatesBySequence.Clear(); _arrivedTemplates.Clear();
+            _anchors = new AnchorAutomaton(); _anchored = 0;
+            ForgetTemplates();
+        }
+
+        private void ForgetTemplates() { _tokenMemo.Clear(); _textOfMemo.Clear(); }
+
+        private void ForgetTemplatesOf(string normalizedText) { _tokenMemo.Remove(normalizedText); _textOfMemo.Remove(normalizedText); }
+
+        private int TemplatesKept => _tokenMemo.Count + _textOfMemo.Count;
+
+        /// <summary>How many templates the file holds, for the checks: those in the automaton and those waiting beside it.</summary>
+        internal int TemplateCount { get { lock (_gate) { return _templatesBySequence.Count; } } }
+        internal int TemplatesWaiting { get { lock (_gate) { return _arrivedTemplates.Count; } } }
+
+        private void EnterTemplate(string key)
+        {
+            if (_templateOf.ContainsKey(key)) return;
+            var template = ScanTemplate(key);
+            if (template == null) return;
+            template.Sequence = _templatesBySequence.Count;
+            _templateOf[key] = template;
+            _templatesBySequence.Add(template);
+            // while a whole file is entered the automaton is made at the end; a key that comes later waits beside it
+            if (_sortedKeysInOrder) _arrivedTemplates.Add(template);
+        }
+
+        /// <summary>The automaton of every template met so far, made again: at the end of a file entered whole, and at a scene change.</summary>
+        private void BuildTemplateIndex()
+        {
+            var anchors = new AnchorAutomaton();
+            foreach (var template in _templatesBySequence) anchors.Add(template.Anchor, template.Sequence);
+            anchors.Build();
+            _anchors = anchors;
+            _anchored = _templatesBySequence.Count;
+            _arrivedTemplates.Clear();
+        }
+
+        /// <summary>
+        /// The scene changed: a moment where the templates that came since the file was entered are folded into the automaton —
+        /// the list read beside it costs a text more with each one, and nothing is waiting on the frame.
+        /// </summary>
+        private void FoldTemplates() { if (_arrivedTemplates.Count > 0) BuildTemplateIndex(); }
+
+        // ── a key read as a template ─────────────────────────────────────────────────────────────
+
+        /// <summary>The holes of a key, left to right: a number slot or an open text slot, outside its own tags.</summary>
+        private static List<(int Index, int Length, string Value)> HolesOf(string key, bool outsideTags = true)
+        {
+            var holes = new List<(int, int, string)>();
+            for (int i = 0; i + 4 < key.Length; i++)
+            {
+                if (key[i] != '[' || key[i + 1] != '!' || key[i + 3] != '*') continue;
+                char kind = key[i + 2];
+                if (kind != 'v' && kind != 'T') continue;
+                int j = i + 4, digits = j;
+                while (j < key.Length && key[j] >= '0' && key[j] <= '9') j++;
+                if (j == digits || j >= key.Length || key[j] != ']') continue;
+                if (!outsideTags || !InsideKeyTag(key, i)) holes.Add((i, j + 1 - i, key.Substring(i, j + 1 - i)));
+                i = j;
+            }
+            return holes;
+        }
+
+        /// <summary>
+        /// A tag as the key's literals read one: `&lt;`, an optional `/`, a name with no `&lt;`, `&gt;` nor white space, then
+        /// either `&gt;` or white space and anything but `&lt;` `&gt;` up to `&gt;`. White space is the socle's.
+        /// </summary>
+        internal static bool KeyTagAt(string s, int at, out int end, out bool closing)
+        {
+            end = -1; closing = false;
+            if (at >= s.Length || s[at] != '<') return false;
+            int i = at + 1;
+            if (i < s.Length && s[i] == '/') { closing = true; i++; }
+            int name = i;
+            while (i < s.Length && s[i] != '<' && s[i] != '>' && !KeyChars.IsSpace(s[i])) i++;
+            if (i == name || i >= s.Length) return false;
+            if (s[i] != '>')
+            {
+                // white space, then anything up to the `>`
+                while (i < s.Length && s[i] != '<' && s[i] != '>') i++;
+                if (i >= s.Length || s[i] != '>') return false;
+            }
+            end = i + 1;
+            return true;
+        }
+
+        private static bool InsideKeyTag(string key, int at)
+        {
+            for (int i = key.IndexOf('<'); i >= 0 && i <= at; i = key.IndexOf('<', i + 1))
+                if (KeyTagAt(key, i, out int end, out _) && at < end) return true;
+            return false;
+        }
+
+        /// <summary>A literal as pattern items: its text exact, each tag of the key standing for a tag of its kind; the tags are noted.</summary>
+        private static IList<TemplatePattern.Item> ItemsOf(string literal, List<string> tags, ref string longest)
+        {
+            var items = new List<TemplatePattern.Item>();
+            int at = 0;
+            for (int i = literal.IndexOf('<'); i >= 0; i = literal.IndexOf('<', i + 1))
+            {
+                if (i < at || !KeyTagAt(literal, i, out int end, out bool closing)) continue;
+                if (i > at) { string run = literal.Substring(at, i - at); items.Add(TemplatePattern.Item.Of(run)); if (run.Length > longest.Length) longest = run; }
+                items.Add(TemplatePattern.Item.Tag(closing));
+                tags.Add(literal.Substring(i, end - i));
+                at = end;
+            }
+            if (at < literal.Length) { string run = literal.Substring(at); items.Add(TemplatePattern.Item.Of(run)); if (run.Length > longest.Length) longest = run; }
+            return items;
+        }
+
+        /// <summary>
+        /// A key that holds a hole, cheaply: its anchor (the longest run of fixed text between its tags and its holes) and how much
+        /// fixed text it has. No list, no pattern: a text that puts the template forward has it prepared (<see cref="Prepare"/>).
+        /// Null for a key with no hole or no fixed text to look for.
+        /// </summary>
+        private static Template ScanTemplate(string key)
+        {
+            if (key.IndexOf("[!", StringComparison.Ordinal) < 0) return null;
+            int holes = 0, holeLength = 0, runStart = 0, bestStart = 0, bestLength = 0;
+            int i = 0;
+            while (i < key.Length)
+            {
+                int end = -1;
+                if (key[i] == '<' && KeyTagAt(key, i, out end, out _)) { }
+                else if (key[i] == '[' && HoleEnd(key, i, out end)) { holes++; holeLength += end - i; }
+                else { i++; continue; }
+                if (i - runStart > bestLength) { bestStart = runStart; bestLength = i - runStart; }
+                i = end; runStart = end;
+            }
+            if (key.Length - runStart > bestLength) { bestStart = runStart; bestLength = key.Length - runStart; }
+            if (holes == 0 || bestLength == 0) return null;
+            return new Template { Key = key, Anchor = key.Substring(bestStart, bestLength), FixedLength = key.Length - holeLength };
+        }
+
+        /// <summary>The end of a hole (`[!v*` or `[!T*` and ASCII digits and `]`) that begins at <paramref name="at"/>.</summary>
+        private static bool HoleEnd(string key, int at, out int end)
+        {
+            end = -1;
+            if (at + 4 >= key.Length || key[at + 1] != '!' || key[at + 3] != '*' || (key[at + 2] != 'v' && key[at + 2] != 'T')) return false;
+            int j = at + 4, digits = j;
+            while (j < key.Length && key[j] >= '0' && key[j] <= '9') j++;
+            if (j == digits || j >= key.Length || key[j] != ']') return false;
+            end = j + 1;
+            return true;
+        }
+
+        /// <summary>The template's pattern, holes and tags, worked out once; false when the key turns out to be no template.</summary>
+        private static bool Prepare(Template t)
+        {
+            if (t.Prepared) return !t.Dead;
+            t.Prepared = true;
+            string key = t.Key;
+            var holes = HolesOf(key);
+            var order = new List<string>(); var tags = new List<string>(); var touching = new List<int>();
+            var literals = new List<IList<TemplatePattern.Item>>(); var kinds = new List<TemplatePattern.HoleKind>();
+            var fixedText = new StringBuilder();
+            string longest = "";
+            bool moreLines = false;
+            int at = 0;
+            foreach (var hole in holes)
+            {
+                string literal = key.Substring(at, hole.Index - at);
+                // two number or text slots touching are kept: each must hold a number or a known text, so the cut is searched
+                if (literal.Length == 0 && order.Count > 0) touching.Add(order.Count - 1);
+                literals.Add(ItemsOf(literal, tags, ref longest));
+                fixedText.Append(literal);
+                bool last = hole.Index + hole.Length == key.Length;
+                if (hole.Value[2] == 'v') { kinds.Add(last ? TemplatePattern.HoleKind.SlotOrAny : TemplatePattern.HoleKind.SlotOrLine); if (last) moreLines = true; }
+                else kinds.Add(TemplatePattern.HoleKind.Line);
+                order.Add(hole.Value);
+                at = hole.Index + hole.Length;
+            }
+            string tail = key.Substring(at);
+            literals.Add(ItemsOf(tail, tags, ref longest));
+            fixedText.Append(tail);
+            string fixedStr = fixedText.ToString();
+            // a template whose fixed text holds no letter or digit (`#PlayerName#！`, a slot alone) matches any line ending so
+            if (holes.Count == 0 || longest.Length == 0 || !HasContent(Flatten(fixedStr))) { t.Dead = true; return false; }
+            int breaks = 0;
+            foreach (char c in fixedStr) if (c == (char)10) breaks++;
+            t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
+            t.Pattern = new TemplatePattern(literals, kinds); t.Breaks = breaks; t.MoreLines = moreLines || tags.Count > 0;
+            return true;
+        }
+
+        // ── the rung ─────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Rung "token": the translation of the template the line fills, with what the game put in each hole — that text's own
+        /// translation when the file has one. Null when no template matches. Several may: the one with the most fixed text wins,
+        /// the first met among equals.
+        /// </summary>
+        public string ByToken(string normalizedText)
+        {
+            if (string.IsNullOrEmpty(normalizedText)) return null;
+            lock (_gate)
+            {
+                if (_templatesBySequence.Count == 0) return null;
+                if (_tokenMemo.TryGet(normalizedText, out var known)) return known;
+                string value = ByTokenNow(normalizedText);
+                _tokenMemo.Set(normalizedText, value);
+                return value;
+            }
+        }
+
+        private string ByTokenNow(string text)
+        {
+            // the templates whose anchor the text holds: one pass for those the file entered, a look for the ones that came since
+            var ids = new HashSet<int>();
+            _anchors.Candidates(text, ids);
+            foreach (var arrived in _arrivedTemplates)
+                if (text.IndexOf(arrived.Anchor, StringComparison.Ordinal) >= 0) ids.Add(arrived.Sequence);
+            if (ids.Count == 0) return null;
+            var ordered = new List<int>(ids);
+            ordered.Sort();
+
+            int breaks = 0;
+            foreach (char c in text) if (c == '\n') breaks++;
+            bool endsOnBreak = text.Length > 0 && text[text.Length - 1] == '\n';
+            var cuts = new Cuts(text);
+            Template best = null;
+            TemplatePattern.Found bestFound = null;
+            foreach (int id in ordered)
+            {
+                var template = _templatesBySequence[id];
+                if (best != null && template.Specificity <= best.Specificity) continue;
+                if (!Prepare(template) || !template.LinesAllow(breaks, endsOnBreak) || !Answering(template.Key, out _)) continue;
+                var found = MatchSlots(template, text, cuts);
+                if (found == null) continue;
+                best = template; bestFound = found;
+            }
+            return best == null ? null : Fill(best, bestFound, text);
+        }
+
+        /// <summary>The places a text may be cut, read once from Unicode's line breaking, when a hole is judged.</summary>
+        private sealed class Cuts
+        {
+            private readonly string _text;
+            private HashSet<int> _at;
+            public Cuts(string text) { _text = text; }
+            /// <summary>Whether the text may be cut at <paramref name="at"/>: an edge, glue on a side, or a line-break opportunity.</summary>
+            public bool Allow(int at)
+            {
+                if (at <= 0 || at >= _text.Length || !IsContent(_text, at - 1) || !IsContent(_text, at)) return true;
+                if (_at == null) { _at = new HashSet<int>(); foreach (var o in LineBreaker.Opportunities(_text)) _at.Add(o.Key); }
+                return _at.Contains(at);
+            }
+        }
+
+        /// <summary>
+        /// The template's match on a text, its holes holding what the rung lets them (SlotsHold) — at two slots touching, every cut
+        /// tried, shortest first, until each holds a number or a known text. Null when none does.
+        /// </summary>
+        private TemplatePattern.Found MatchSlots(Template t, string text, Cuts cuts)
+        {
+            var found = t.Pattern.Find(text);
+            if (found != null && SlotsHold(t, text, found, cuts)) return found;
+            if (t.Touching == null || found == null) return null;
+            // every hole takes at least one character: a cut's match is one of the template's, and a cut hole is never longer
+            // than the text's longest line
+            int longestLine = 0;
+            for (int from = 0; from < text.Length;)
+            {
+                int end = text.IndexOf('\n', from);
+                if (end < 0) end = text.Length;
+                longestLine = Math.Max(longestLine, end - from);
+                from = end + 1;
+            }
+            foreach (int hole in t.Touching)
+                for (int length = 1; length <= longestLine && length < text.Length; length++)
+                {
+                    var cut = t.Pattern.Find(text, hole, length);
+                    if (cut != null && SlotsHold(t, text, cut, cuts)) return cut;
+                }
+            return null;
+        }
+
+        /// <summary>Whether every hole holds what its kind may: see the rung's remarks.</summary>
+        private bool SlotsHold(Template t, string text, TemplatePattern.Found found, Cuts cuts)
+        {
+            for (int i = 0; i < t.Order.Count; i++)
+            {
+                int start = found.Start[i], end = found.End[i];
+                string hole = text.Substring(start, end - start);
+                if (t.Order[i][2] == 'T')
+                {
+                    // an open text slot holds a text the file translates, or a variable the mod declares
+                    if (IsVariableSlot(Inside(hole) ?? hole)) continue;
+                    if (TextOf(hole) == null || !cuts.Allow(start) || !cuts.Allow(end)) return false;
+                    continue;
+                }
+                // a value the game wrapped in its tags is judged by its inside
+                string value = Inside(hole) ?? hole;
+                if (IsSlot(value) || IsVariableSlot(value)) continue;
+                if (Answering(value, out _) || EdgedLine(value, out _))
+                {
+                    if (!cuts.Allow(start) || !cuts.Allow(end)) return false;
+                    continue;
+                }
+                // no letter at all, no digit, no markup: what the game shows in place of a number (`-`), shown as it is
+                string trimmed = KeyChars.Trim(value);
+                if (!string.IsNullOrEmpty(trimmed) && !HasLetter(value) && !HasDigit(value) && value.IndexOfAny(MarkupSigns) < 0) continue;
+                return false;
+            }
+            return true;
+        }
+
+        private static bool HasDigit(string s)
+        {
+            for (int i = 0; i < s.Length; i++) if (UnicodeInfo.CategoryOf(s, i) == UnicodeCategory.DecimalDigitNumber) return true;
+            return false;
+        }
+
+        /// <summary>The text's translation as the ladder gives it: the file's line, else the same words under other tags, a template, then the pieces.</summary>
+        private string TextOf(string value)
+        {
+            if (Answering(value, out var own)) return own.ShownOrValue;
+            if (_textDepth > 0) return null;
+            if (_textOfMemo.TryGet(value, out var known)) return known;
+            string answer;
+            _textDepth++;
+            try { answer = ByMarkup(value) ?? ByTokenNow(value) ?? Composed(value, out _); }
+            finally { _textDepth--; }
+            _textOfMemo.Set(value, answer);
+            return answer;
+        }
+
+        // ── filling ──────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>The template's translation with what the line holds in each hole.</summary>
+        private string Fill(Template t, TemplatePattern.Found found, string text)
+        {
+            var filled = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < t.Order.Count; i++)
+            {
+                if (filled.ContainsKey(t.Order[i])) continue;
+                string value = text.Substring(found.Start[i], found.End[i] - found.Start[i]);
+                // a text the file translates (`[!T*0]`): its translation, by the ladder's own rungs
+                if (t.Order[i][2] == 'T') { filled[t.Order[i]] = TextOf(value) ?? value; continue; }
+                // a slot of the line stays a slot (the mod gives its number back); a value with no letter is shown as it is
+                string inside = Inside(value);
+                string core = inside ?? value;
+                string replaced = null;
+                // the entry as the line holds it first, with its own tags
+                if (inside != null && !IsSlot(core) && HasLetter(core) && Answering(value, out var whole)) replaced = whole.ShownOrValue;
+                else if (!IsSlot(core) && HasLetter(core) && Answering(core, out var own))
+                    replaced = inside == null ? own.ShownOrValue : value.Substring(0, value.IndexOf(inside, StringComparison.Ordinal)) + own.ShownOrValue + value.Substring(value.IndexOf(inside, StringComparison.Ordinal) + inside.Length);
+                // its edges are the game's layout: the line looked up without them, given them back
+                else if (inside == null && !IsSlot(core) && EdgedLine(core, out string edged)) replaced = edged;
+                filled[t.Order[i]] = replaced ?? value;
+            }
+            string translation = TagMarks(t, _store[t.Key].ShownOrValue);
+            return ShownTagsBack(t, found, Apply(translation, filled));
+        }
+
+        /// <summary>
+        /// The translation with the key's valued tags set aside as MARKS (`&lt;+k&gt;`, shaped as a tag), each key tag used
+        /// once, in order: the shown tags go in their place AFTER the holes are filled (a shown tag may hold a number slot).
+        /// </summary>
+        private static string TagMarks(Template t, string translation)
+        {
+            if (translation == null || t.Tags.Count == 0 || translation.IndexOf('<') < 0) return translation;
+            var used = new bool[t.Tags.Count];
+            var sb = new StringBuilder(translation.Length);
+            int at = 0;
+            for (int i = translation.IndexOf('<'); i >= 0; i = translation.IndexOf('<', i + 1))
+            {
+                if (i < at || !KeyTagAt(translation, i, out int end, out _)) continue;
+                string tag = translation.Substring(i, end - i);
+                int k = -1;
+                for (int j = 0; j < t.Tags.Count && k < 0; j++) if (!used[j] && t.Tags[j] == tag) k = j;
+                if (k < 0) continue;
+                used[k] = true;
+                sb.Append(translation, at, i - at).Append('<').Append((char)(0xE200 + k)).Append('>');
+                at = end;
+            }
+            return sb.Append(translation, at, translation.Length - at).ToString();
+        }
+
+        private static string ShownTagsBack(Template t, TemplatePattern.Found found, string filled)
+        {
+            if (filled == null || t.Tags.Count == 0) return filled;
+            for (int k = 0; k < t.Tags.Count; k++) filled = filled.Replace("<" + (char)(0xE200 + k) + ">", found.Tags[k]);
+            return filled;
+        }
+
+        /// <summary>The translation with the holes filled; a slot's text that touches a letter of the translation is spaced where the language spaces what the source glues.</summary>
+        private string Apply(string translation, Dictionary<string, string> filled)
+        {
+            bool Word(char c) => TextNormalization.IsWordCategory(UnicodeInfo.CategoryOf(c));
+            bool Digit(char c) => UnicodeInfo.CategoryOf(c) == UnicodeCategory.DecimalDigitNumber;
+            // the translation cut at its holes (`[!v*N]`, `[!T*N]`)
+            var segments = new List<(string Text, bool Slot)>();
+            int at = 0;
+            foreach (var hole in HolesOf(translation, outsideTags: false))
+            {
+                if (hole.Index > at) segments.Add((translation.Substring(at, hole.Index - at), false));
+                segments.Add((filled.TryGetValue(hole.Value, out var v) ? v : hole.Value, true));
+                at = hole.Index + hole.Length;
+            }
+            if (at < translation.Length) segments.Add((translation.Substring(at), false));
+            // a hole's text that brings a space the translation already writes beside it: the translation's wins, the value's goes
+            for (int k = 1; k < segments.Count; k++)
+            {
+                if (!(segments[k].Slot || segments[k - 1].Slot)) continue;
+                string before = segments[k - 1].Text, here = segments[k].Text;
+                if (before.Length == 0 || here.Length == 0 || !UnicodeInfo.IsWhiteSpace(before[before.Length - 1]) || !UnicodeInfo.IsWhiteSpace(here[0])) continue;
+                if (segments[k].Slot) { int s = 0; while (s < here.Length && UnicodeInfo.IsWhiteSpace(here[s])) s++; segments[k] = (here.Substring(s), true); }
+                else { int e = before.Length; while (e > 0 && UnicodeInfo.IsWhiteSpace(before[e - 1])) e--; segments[k - 1] = (before.Substring(0, e), true); }
+            }
+            if (Spacing() <= 0) return string.Concat(segments.Select(g => g.Text));
+            var sb = new StringBuilder();
+            for (int k = 0; k < segments.Count; k++)
+            {
+                // a word against a word, or against a number: never two numbers
+                if (k > 0 && (segments[k].Slot || segments[k - 1].Slot) && LastShown(sb.ToString()) is char l
+                    && FirstShown(string.Concat(segments.Skip(k).Select(g => g.Text))) is char f
+                    && (Word(l) || Digit(l)) && (Word(f) || Digit(f)) && !(Digit(l) && Digit(f)))
+                    sb.Append(' ');
+                sb.Append(segments[k].Text);
+            }
+            return sb.ToString();
+        }
+    }
+}

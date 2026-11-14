@@ -72,11 +72,11 @@ namespace UnityGameTranslator.Core
             ForgetRedress();
         }
 
-        private void ForgetRedress() { _redressMemo.Clear(); _holedMemo.Clear(); ForgetExpansion(); }
+        private void ForgetRedress() { _redressMemo.Clear(); _holedMemo.Clear(); ForgetExpansion(); ForgetTemplates(); }
 
-        private void ForgetRedressOf(string normalizedText) { _redressMemo.Remove(normalizedText); _holedMemo.Remove(normalizedText); ForgetExpansionOf(normalizedText); }
+        private void ForgetRedressOf(string normalizedText) { _redressMemo.Remove(normalizedText); _holedMemo.Remove(normalizedText); ForgetExpansionOf(normalizedText); ForgetTemplatesOf(normalizedText); }
 
-        private int RedressKept => _redressMemo.Count + _holedMemo.Count + ExpansionKept;
+        private int RedressKept => _redressMemo.Count + _holedMemo.Count + ExpansionKept + TemplatesKept;
 
         private void EnterRedress(string key)
         {

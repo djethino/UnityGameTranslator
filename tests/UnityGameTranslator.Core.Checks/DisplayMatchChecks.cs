@@ -24,6 +24,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatACounterKeeps(check);
             TheDigitIsTheTablesNotTheRuntimes(check);
             TheScansAreTheOldPatterns(check);
+            ATemplateAnswersWhereverItIsHeld(check);
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
             TheExpansionReadingIsTheEngines(check);
@@ -532,6 +533,51 @@ namespace UnityGameTranslator.Core.Checks
             check(differ == 0,
                 $"the four scans read what the four patterns read, on {trials} random strings" + (differ == 0 ? "" : $"; {differ} differ, the first: {first}"),
                 "the spans kept by the re-casing, the inside of a wrapped text, the lifted tags, the flat text: or the answers of a rung would move");
+        }
+
+        // A template is looked for through the automaton of the anchors, or, when it arrived after the file was entered, in the
+        // short list read beside it: no text may answer differently by which holds its key. The same file entered whole, entered
+        // half and half with the rest arriving line by line, and entered half and half then folded by a scene change.
+        private static void ATemplateAnswersWhereverItIsHeld(Action<bool, string, string> check)
+        {
+            var random = new Random(41);
+            var keys = new List<string>();
+            var entries = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 400; i++) entries["k" + i] = Line("K" + i);
+            for (int i = 0; i < 600; i++)
+            {
+                string key = (i % 3 == 0 ? "pre" + i + " [!v*0] post" + i : i % 3 == 1 ? "[!v*0] of the year " + i : "Mode " + i + ": [!v*0]");
+                keys.Add(key);
+                entries[key] = Line(key.Replace("[!v*0]", "[!v*0]").Replace("pre", "avant").Replace("post", "apres").Replace("Mode", "Mode "));
+            }
+            var texts = new List<string>();
+            for (int n = 0; n < 1500; n++)
+            {
+                string word = random.Next(4) == 0 ? "zz" + random.Next(50) : "k" + random.Next(400);
+                int i = random.Next(600);
+                texts.Add(i % 3 == 0 ? "pre" + i + " " + word + " post" + i : i % 3 == 1 ? word + " of the year " + i : "Mode " + i + ": " + word);
+            }
+            List<string> Answers(DisplayMatch display) => texts.Select(t => display.ByToken(t)).ToList();
+
+            var whole = new Dictionary<string, TranslationEntry>(entries);
+            var expected = Answers(new DisplayMatch(whole));
+
+            // half of the template keys at the load, the rest arriving one at a time
+            var half = new Dictionary<string, TranslationEntry>();
+            foreach (var kv in entries) if (!keys.Contains(kv.Key) || keys.IndexOf(kv.Key) % 2 == 0) half[kv.Key] = kv.Value;
+            var late = new DisplayMatch(half);
+            foreach (var key in keys.Where((k, n) => n % 2 == 1)) { half[key] = entries[key]; late.Added(key); }
+            var beside = Answers(late);
+            late.SceneChanged();
+            var folded = Answers(late);
+
+            int answered = expected.Count(a => a != null);
+            check(expected.SequenceEqual(beside) && expected.SequenceEqual(folded) && answered > 300 && late.TemplatesWaiting == 0,
+                $"the same {texts.Count} texts get the same answers from the file entered whole, from half of it with the rest arrived (read beside the automaton), and once a scene change folded them in ({answered} answered; {keys.Count / 2} arrived)",
+                "no text may answer differently by where its template's key is held");
+            // the arrivals were really beside it
+            var probe = new DisplayMatch(new Dictionary<string, TranslationEntry>(entries.Where(kv => !keys.Contains(kv.Key))));
+            check(probe.TemplateCount == 0, "a file with no key holding a slot has no template", "the index is empty, not a table of every key");
         }
 
         // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.

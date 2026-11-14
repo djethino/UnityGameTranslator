@@ -16,6 +16,7 @@ namespace UnityGameTranslator.Core.Checks
         {
             TheSearchIsTheEnginesMatch(check);
             WhatTheTemplatesCost(check);
+            WhatTheAutomatonCosts(check);
         }
 
         private static readonly string[] Texts = { "", "a", "ab", " - ", "-", " ", ": ", "x ", "\n", "(", ")", "é" };
@@ -213,66 +214,75 @@ namespace UnityGameTranslator.Core.Checks
                 "the prototype's way (every template whose anchor is in the text is tried) against an index by the anchor's first two characters, before any is wired");
         }
 
-        /// <summary>
-        /// All the anchors looked for in a text in ONE pass over it (Aho–Corasick): a trie of the anchors, each node knowing the
-        /// node to fall back to, so the text is read once whatever the number of anchors. No script is named: a character is a
-        /// character. Here only to be measured; if it holds, it moves into the Core with the templates.
-        /// </summary>
-        private sealed class AnchorAutomaton
+        // The automaton of the anchors, alone: what it costs to build and to KEEP (allocated while building, and what stays: a table entry, two links and the ends of a node,
+        // about 60 bytes — the heap's own count of what is retained is too coarse at this size and went negative), for the anchors of three kinds of text — words of Latin letters, words of
+        // two to four characters from a script of three thousand, and anchors of ONE character — at 20 000 templates; and what a
+        // text costs. Then the templates that ARRIVE after the file was entered: read beside the automaton in a list, whose cost per
+        // text is measured against the automaton's to say how many arrivals make the list as dear.
+        private static void WhatTheAutomatonCosts(Action<bool, string, string> check)
         {
-            private readonly Dictionary<long, int> _edge = new Dictionary<long, int>();   // (node, char) → node
-            private readonly List<List<KeyValuePair<char, int>>> _children = new List<List<KeyValuePair<char, int>>> { new List<KeyValuePair<char, int>>() };
-            private readonly List<int> _fail = new List<int> { 0 };
-            private readonly List<List<int>> _ends = new List<List<int>> { null };       // the templates whose anchor ends at a node
-            private readonly List<int> _outLink = new List<int> { 0 };                   // the nearest node on the fail chain that ends an anchor
-
-            public void Add(string anchor, int template)
+            var random = new Random(3);
+            const int count = 20000;
+            var report = new StringBuilder();
+            foreach (string kind in new[] { "letters", "ideographs", "one character" })
             {
-                int node = 0;
-                foreach (char c in anchor)
+                var anchors = new List<string>(count);
+                for (int i = 0; i < count; i++)
                 {
-                    long key = ((long)node << 16) | c;
-                    if (!_edge.TryGetValue(key, out int next))
-                    {
-                        next = _fail.Count; _edge[key] = next; _fail.Add(0); _ends.Add(null); _outLink.Add(0); _children.Add(new List<KeyValuePair<char, int>>());
-                        _children[node].Add(new KeyValuePair<char, int>(c, next));
-                    }
-                    node = next;
+                    var sb = new StringBuilder();
+                    int length = kind == "one character" ? 1 : 2 + random.Next(kind == "letters" ? 10 : 3);
+                    for (int c = 0; c < length; c++) sb.Append(kind == "letters" ? (char)('a' + random.Next(26)) : (char)(0x4E00 + random.Next(3000)));
+                    anchors.Add(sb.ToString());
                 }
-                (_ends[node] ?? (_ends[node] = new List<int>())).Add(template);
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                long allocated0 = GC.GetAllocatedBytesForCurrentThread();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var automaton = new AnchorAutomaton();
+                for (int i = 0; i < count; i++) automaton.Add(anchors[i], i);
+                automaton.Build();
+                double buildMs = watch.Elapsed.TotalMilliseconds;
+                long builtAllocatedKb = (GC.GetAllocatedBytesForCurrentThread() - allocated0) / 1024;
+                // a text of about 200 characters of the same kind
+                string Text() { var sb = new StringBuilder(); for (int c = 0; c < 200; c++) sb.Append(kind == "letters" ? (char)('a' + random.Next(26)) : (char)(0x4E00 + random.Next(3000))); return sb.ToString(); }
+                var texts = Enumerable.Range(0, 300).Select(_ => Text()).ToList();
+                var seen = new HashSet<int>();
+                watch.Restart();
+                int candidates = 0;
+                foreach (string text in texts) { seen.Clear(); automaton.Candidates(text, seen); candidates += seen.Count; }
+                double textMs = watch.Elapsed.TotalMilliseconds / texts.Count;
+                watch.Restart();
+                int linear = 0;
+                foreach (string text in texts) for (int i = 0; i < count; i++) if (text.IndexOf(anchors[i], StringComparison.Ordinal) >= 0) linear++;
+                double linearMs = watch.Elapsed.TotalMilliseconds / texts.Count;
+                report.Append($"[{kind}] {count} anchors: built {buildMs:F0} ms, {automaton.Nodes} nodes, {builtAllocatedKb} KB allocated, about {automaton.Nodes * 60 / 1024} KB kept (60 bytes a node: its table entry, two links, the ends); a text of 200 characters {textMs:F3} ms ({candidates / texts.Count} candidates; every anchor in turn {linearMs:F2} ms, {linear / texts.Count}); ");
             }
 
-            /// <summary>The fall-back of each node, by the children it has: the cost does not depend on how many characters a script has.</summary>
-            public void Build()
+            // the arrivals: how many anchors read one after the other cost a text as much as the automaton does
             {
-                var queue = new Queue<int>();
-                foreach (var child in _children[0]) queue.Enqueue(child.Value);
-                while (queue.Count > 0)
-                {
-                    int node = queue.Dequeue();
-                    foreach (var pair in _children[node])
-                    {
-                        char c = pair.Key; int child = pair.Value;
-                        int f = _fail[node];
-                        while (f != 0 && !_edge.ContainsKey(((long)f << 16) | c)) f = _fail[f];
-                        _fail[child] = _edge.TryGetValue(((long)f << 16) | c, out int to) ? to : 0;
-                        _outLink[child] = _ends[_fail[child]] != null ? _fail[child] : _outLink[_fail[child]];
-                        queue.Enqueue(child);
-                    }
-                }
+                var anchors = new List<string>();
+                for (int i = 0; i < 20000; i++) anchors.Add("w" + random.Next(1000000).ToString(System.Globalization.CultureInfo.InvariantCulture) + " x");
+                var automaton = new AnchorAutomaton();
+                for (int i = 0; i < anchors.Count; i++) automaton.Add(anchors[i], i);
+                automaton.Build();
+                string text = string.Join(" ", Enumerable.Range(0, 30).Select(_ => "w" + random.Next(1000000).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                var seen = new HashSet<int>();
+                const int rounds = 2000;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                for (int r = 0; r < rounds; r++) { seen.Clear(); automaton.Candidates(text, seen); }
+                double passMs = watch.Elapsed.TotalMilliseconds / rounds;
+                watch.Restart();
+                int hits = 0;
+                for (int r = 0; r < rounds; r++) for (int i = 0; i < 1000; i++) if (text.IndexOf(anchors[i], StringComparison.Ordinal) >= 0) hits++;
+                double perAnchorMs = watch.Elapsed.TotalMilliseconds / rounds / 1000;
+                watch.Restart();
+                var rebuilt = new AnchorAutomaton();
+                for (int i = 0; i < anchors.Count; i++) rebuilt.Add(anchors[i], i);
+                rebuilt.Build();
+                double rebuildMs = watch.Elapsed.TotalMilliseconds;
+                report.Append($"ARRIVALS: one pass of the automaton over a text {passMs:F4} ms; one waiting anchor looked for {perAnchorMs * 1000000:F0} ns, so {passMs / perAnchorMs:F0} waiting templates cost a text what the automaton does; made again from 20 000 anchors {rebuildMs:F0} ms ({hits}).");
             }
-
-            public void Candidates(string text, HashSet<int> into)
-            {
-                int node = 0;
-                foreach (char c in text)
-                {
-                    while (node != 0 && !_edge.ContainsKey(((long)node << 16) | c)) node = _fail[node];
-                    if (_edge.TryGetValue(((long)node << 16) | c, out int next)) node = next;
-                    for (int n = _ends[node] != null ? node : _outLink[node]; n != 0; n = _outLink[n])
-                        foreach (int t in _ends[n]) into.Add(t);
-                }
-            }
+            check(true, "MEASURED the automaton of the anchors: " + report, "built with the file, kept; read once a text; the templates that arrive wait beside it until the scene changes");
         }
+
     }
 }

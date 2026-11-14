@@ -36,7 +36,7 @@ namespace UnityGameTranslator.Core
     }
 
     /// <summary>Which rung of the ladder answered. <see cref="None"/> on a miss.</summary>
-    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Expansion, Redress, Composed }
+    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Expansion, Redress, Token, Composed }
 
     /// <summary>
     /// The gate's answer, with the one thing every caller needs after a miss: the text in the
@@ -301,6 +301,18 @@ namespace UnityGameTranslator.Core
                 string byRedress = DisplayMatch.WithControls(display.ByRedress(bare), held);
                 if (byRedress != null)
                     return GateLookup.Found(GateStage.Redress, Restore(byRedress, extractedNumbers, extractedVars, variables), normalizedText);
+                // A key with holes the game filled (DisplayMatch.ByToken), and on the text with its NUMBERS as shown: a hole takes
+                // what the game writes, a number with the sign beside it
+                string byToken = DisplayMatch.WithControls(display.ByToken(bare), held);
+                if (byToken != null)
+                    return GateLookup.Found(GateStage.Token, Restore(byToken, extractedNumbers, extractedVars, variables), normalizedText);
+                if (extractedNumbers != null && extractedNumbers.Count > 0)
+                {
+                    string numbersShown = RestoreNumbersFromPlaceholders(bare, extractedNumbers);
+                    string byTokenShown = DisplayMatch.WithControls(display.ByToken(numbersShown), held);
+                    if (byTokenShown != null)
+                        return GateLookup.Found(GateStage.Token, variables != null ? variables.Restore(byTokenShown, extractedVars) : byTokenShown, normalizedText);
+                }
                 string byRedressHoles = DisplayMatch.WithControls(display.ByRedressHoles(bare), held);
                 if (byRedressHoles != null)
                     return GateLookup.Found(GateStage.Redress, Restore(byRedressHoles, extractedNumbers, extractedVars, variables), normalizedText);

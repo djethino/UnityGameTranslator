@@ -87,6 +87,7 @@ namespace UnityGameTranslator.Core.Checks
                         var file = JObject.Parse(File.ReadAllText(Path.Combine(folder, copy)));
                         foreach (var kv in TranslationFileEntries.ReadAll(file).Entries)
                             host.AddEntry(kv.Key, kv.Value);
+                        host.FileLoaded();
                         Console.WriteLine($"file: {host.GameStore.Count} entries from {copy}");
                     }
                     continue;
@@ -198,7 +199,7 @@ namespace UnityGameTranslator.Core.Checks
                 // What the kept cuts of Composed hold at the end of the session, and what that costs once forgotten.
                 int kept = host.GameDisplay.CutsKept;
                 long held = GC.GetTotalMemory(true);
-                host.GameDisplay.ForgetKeptCuts();
+                host.GameDisplay.SceneChanged();
                 long freed = held - GC.GetTotalMemory(true);
                 Console.WriteLine($"kept cuts: {kept} at the end, {freed / 1024} KB retained; growth by writes: {string.Join(", ", cutsAt)}");
             }

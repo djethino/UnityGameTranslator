@@ -98,7 +98,7 @@ namespace UnityGameTranslator.Core
         /// Forget every kept cut. Said when the texts of a moment are over — a scene change, as every other table of the router
         /// keyed by text goes (TextRouter.Clear). The file changing says it by itself.
         /// </summary>
-        internal void ForgetKeptCuts() { lock (_gate) { ForgetCuts(); } }
+        internal void SceneChanged() { lock (_gate) { ForgetCuts(); FoldTemplates(); } }
 
         /// <summary>
         /// A text the reveal of a component has moved past: the next frame is longer, and this one will not be asked again.

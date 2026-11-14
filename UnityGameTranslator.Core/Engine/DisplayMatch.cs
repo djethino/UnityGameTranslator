@@ -61,6 +61,7 @@ namespace UnityGameTranslator.Core
                 // A copy of the keys: the worker adds lines while this walks, under the cache's lock the caller holds.
                 foreach (string key in new List<string>(_store.Keys)) Enter(key);
                 EndBulk();
+                BuildTemplateIndex();
             }
         }
 
@@ -88,6 +89,7 @@ namespace UnityGameTranslator.Core
             ClearTyping();
             ClearRedress();
             ClearExpansion();
+            ClearTemplates();
         }
 
         private void Enter(string key)
@@ -102,6 +104,7 @@ namespace UnityGameTranslator.Core
             EnterTyping(key);
             EnterRedress(key);
             EnterExpansion(key);
+            EnterTemplate(key);
         }
     }
 }

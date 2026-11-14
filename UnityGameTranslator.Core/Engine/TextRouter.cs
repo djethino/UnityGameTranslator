@@ -335,7 +335,7 @@ namespace UnityGameTranslator.Core
             _spreadLines.Clear();
             _heldForTokens.Clear();   // the components of the scene are gone; `_resolvedWords` is a fact about the GAME and stays
             // The cuts the display rung kept of the texts of this scene: keyed by text like the tables above.
-            _host.GameDisplay?.ForgetKeptCuts();
+            _host.GameDisplay?.SceneChanged();
         }
 
         /// <summary>

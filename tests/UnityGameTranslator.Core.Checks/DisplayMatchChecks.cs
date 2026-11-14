@@ -776,6 +776,27 @@ namespace UnityGameTranslator.Core.Checks
             check(display.ByToken("得到剑斧") == "Obtenu Sword and Axe" && display.ByToken("得到剑") == "Obtenu Sword", "a slot over a list, repeated, takes entries glued and shows them as their list joins them", "`join` of the list: the language's own, written in the file");
             check(display.ByToken("Found: Axe Old.") == "Trouve : Hache ancienne." && display.ByToken("Found: Sword Old.") == "Trouve : Epee ancien.",
                 "a slot that agrees with another takes the form of the class the other's entry gives", "`class[template id]` of the entry in the slot it agrees with, `use` by class");
+            // an accord with an OPEN slot (`=T0`): the class of the text that stands there, a line of the file
+            const string withOpen = "得[!L*kinds][!T*0]";
+            string openId = UnityGameTranslator.Common.TemplateIds.Of(withOpen);
+            var openFile = new JObject
+            {
+                ["_engine_version"] = 2, ["_uuid"] = "u-2",
+                ["_lists"] = new JObject { ["lists"] = new JObject { ["kinds"] = new JObject { ["values"] = new JArray("剑") } } },
+                ["剑"] = new JObject
+                {
+                    ["v"] = "Epee", ["t"] = "A", ["forms"] = new JObject { ["f1"] = "epee", ["f2"] = "epees" },
+                    ["use"] = new JObject { [openId] = new JObject { ["c0"] = "f1", ["c1"] = "f2" } },
+                },
+                ["旧"] = new JObject { ["v"] = "Vieille", ["t"] = "A", ["class"] = new JObject { [openId] = "c1" } },
+                ["新"] = new JObject { ["v"] = "Neuve", ["t"] = "A" },
+                [withOpen] = new JObject { ["v"] = "[!T*0] [!L*kinds=T0]", ["t"] = "A" },
+            };
+            var openStore = TranslationFileEntries.ReadAll(openFile).Entries;
+            var openDisplay = new DisplayMatch(openStore);
+            openDisplay.UseFormatTwo(openFile["_lists"]);
+            check(openDisplay.ByToken("得剑旧") == "Vieille epees" && openDisplay.ByToken("得剑新") == "Neuve Epee",
+                "a slot that agrees with an open slot takes the form of the class the text standing there gives (`=T0`)", "`class[template id]` of the line in the open slot; a line that gives none leaves the entry its own translation");
             check(display.ByToken("Lost Axe") == null, "a slot over a list the file does not hold matches nothing", "the problem is the file's, said by FormatTwoIndex.Problems");
             check(display.ByToken("You found a Axe.") == "Vous avez trouve Hache." && display.FormatTwo.Lists.Count == 3, "the display holds what the file said of its lists", "read once, with every index");
         }

@@ -62,7 +62,7 @@ namespace UnityGameTranslator.Core
         /// <summary>
         /// The closed slots of a template's translation filled: each takes the form its template asks of the entry the line held there
         /// (<see cref="FormatTwoIndex.FormFor"/>: what the entry's `use` says for this template and this list, else its own translation);
-        /// a slot that agrees with another (`[!L*list=other]`) takes the form of the class the other's entry gives; entries glued are joined
+        /// a slot that agrees with another (`[!L*list=other]`, or an open slot `=T0`) takes the form of the class the other's entry — or the text standing in the open slot — gives; entries glued are joined
         /// as their list says (<see cref="FormatTwoIndex.Joined"/>). False when a slot of the translation names no slot of the key, or the
         /// line's text cannot be split into entries again — the template then answers nothing, and the file is the one at fault.
         /// </summary>
@@ -93,6 +93,11 @@ namespace UnityGameTranslator.Core
                 // the class the other slot's entry gives; a slot agreeing with something that is no list of the key agrees with nothing
                 string agreementClass = null;
                 if (agrees != null && byList.TryGetValue(agrees, out var other) && other.Count > 0 && other[0].Count > 0) agreementClass = _formatTwo.ClassOf(other[0][0], id);
+                // …or with an open slot of the key (`=T0`): the class the text standing there gives — a line of the file, as an entry is
+                else if (agrees != null && LineMarkers.OpenSlotRef(agrees) is int openRef && openRef >= 0)
+                    for (int i = 0; i < t.Order.Count; i++)
+                        if (t.Order[i] == "[!T*" + openRef.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]")
+                        { agreementClass = _formatTwo.ClassOf(text.Substring(found.Start[i], found.End[i] - found.Start[i]), id); break; }
                 var forms = new List<string>(slots[nth].Count);
                 foreach (string entry in slots[nth]) forms.Add(_formatTwo.FormFor(entry, id, list, agreementClass) ?? entry);
                 filled[hole.Value] = forms.Count == 1 ? forms[0] : _formatTwo.Joined(list, forms);

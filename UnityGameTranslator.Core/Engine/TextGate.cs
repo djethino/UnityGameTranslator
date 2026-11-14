@@ -36,7 +36,7 @@ namespace UnityGameTranslator.Core
     }
 
     /// <summary>Which rung of the ladder answered. <see cref="None"/> on a miss.</summary>
-    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Redress, Composed }
+    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Expansion, Redress, Composed }
 
     /// <summary>
     /// The gate's answer, with the one thing every caller needs after a miss: the text in the
@@ -291,6 +291,11 @@ namespace UnityGameTranslator.Core
                 if (byMarkup != null)
                     return GateLookup.Found(GateStage.Markup, Restore(byMarkup, extractedNumbers, extractedVars, variables), normalizedText);
 
+                // A line the game expanded from a key of the file — its keywords dressed, its slots filled (DisplayMatch.ByExpansion):
+                // before the redress, which would answer the same words from another key with no dressing of that kind
+                string byExpansion = DisplayMatch.WithControls(display.ByExpansion(bare), held);
+                if (byExpansion != null)
+                    return GateLookup.Found(GateStage.Expansion, Restore(byExpansion, extractedNumbers, extractedVars, variables), normalizedText);
                 // The same words under tags the game added or moved (DisplayMatch.ByRedress), and with its slots filled
                 // too (ByRedressHoles) — each shown run of tags put where the translation says it has a certain place.
                 string byRedress = DisplayMatch.WithControls(display.ByRedress(bare), held);

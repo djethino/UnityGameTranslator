@@ -24,6 +24,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatACounterKeeps(check);
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
+            TheExpansionReadingIsTheEngines(check);
             TheDoorsTellTheIndex(check);
             WhatItCosts(check);
         }
@@ -363,6 +364,108 @@ namespace UnityGameTranslator.Core.Checks
         }
 
         private static int kind(RedressPattern.HoleKind k) => k == RedressPattern.HoleKind.Keyword ? 2 : (int)k;
+
+        // The reading of a shown line against a key (ExpansionPattern) finds what the pattern the rung used to build for each key
+        // found: the same lead, tags, asterisks, values and trail, or none — on keys and shown lines drawn at random from the
+        // pieces that make it ambiguous (tags, asterisks, signs, percents, slots, spaces). The pattern is built here from the
+        // old recipe: it is the reference, and it is not in the mod any more.
+        private static void TheExpansionReadingIsTheEngines(Action<bool, string, string> check)
+        {
+            var random = new Random(20261115);
+            string[] literals = { "", " ", ": ", "a", "ab", " - ", "(", ")", ".", "x " };
+            string[] dresses = { "", "<b>", "<color=#FFFFFF>", "<b><i>", "</b>" };
+            string[] words = { "w", "ab", "x y" };
+            var part = new System.Text.RegularExpressions.Regex(@"\*([^*{}\[\]\n]+)\*|\{(\[!v\*(\d+)\])\}|(\[!v\*(\d+)\])");
+            int trials = 4000, matched = 0, differ = 0;
+            string first = null;
+            for (int t = 0; t < trials; t++)
+            {
+                // a key: literals and tokens
+                var key = new System.Text.StringBuilder();
+                int parts = random.Next(0, 4);
+                for (int i = 0; i < parts; i++)
+                {
+                    key.Append(literals[random.Next(literals.Length)]);
+                    int kind = random.Next(3);
+                    if (kind == 0) key.Append('*').Append(words[random.Next(words.Length)]).Append('*');
+                    else if (kind == 1) key.Append("{[!v*" + random.Next(0, 3) + "]}");
+                    else key.Append("[!v*" + random.Next(0, 3) + "]");
+                }
+                key.Append(literals[random.Next(literals.Length)]);
+                string body = key.ToString().Trim();
+
+                // the old pattern, from the old recipe
+                var words2 = new List<string>(); var pattern = new System.Text.StringBuilder("^(\\s*)");
+                int at = 0, groups = 1;
+                foreach (System.Text.RegularExpressions.Match m in part.Matches(body))
+                {
+                    pattern.Append(Regex.Escape(body.Substring(at, m.Index - at)));
+                    if (m.Groups[1].Success)
+                    {
+                        pattern.Append("((?:<[^<>]*>)*)(\\*?)").Append(Regex.Escape(m.Groups[1].Value)).Append("\\").Append(groups + 2).Append("((?:<[^<>]*>)*)");
+                        groups += 3;
+                    }
+                    else
+                    {
+                        pattern.Append("(-?(?:<[^<>]*>)*)(\\[!v\\*\\d+\\])((?:<[^<>]*>)*%?)");
+                        groups += 3;
+                    }
+                    at = m.Index + m.Length;
+                }
+                pattern.Append(Regex.Escape(body.Substring(at))).Append("(\\s*)$");
+                var engine = new Regex(pattern.ToString(), RegexOptions.Singleline);
+                var search = new ExpansionPattern(body);
+
+                // a shown line: the key's own literals, its tokens dressed or not, sometimes spoiled
+                var shown = new System.Text.StringBuilder();
+                if (random.Next(4) == 0) shown.Append(' ');
+                at = 0;
+                var tokens = part.Matches(body);
+                foreach (System.Text.RegularExpressions.Match m in tokens)
+                {
+                    shown.Append(body, at, m.Index - at);
+                    if (m.Groups[1].Success)
+                    {
+                        string star = random.Next(2) == 0 ? "*" : "";
+                        shown.Append(dresses[random.Next(dresses.Length)]).Append(star).Append(random.Next(8) == 0 ? "zz" : m.Groups[1].Value).Append(star).Append(dresses[random.Next(dresses.Length)]);
+                    }
+                    else
+                    {
+                        shown.Append(random.Next(3) == 0 ? "-" : "").Append(dresses[random.Next(dresses.Length)]).Append("[!v*" + random.Next(0, 3) + "]").Append(dresses[random.Next(dresses.Length)]).Append(random.Next(3) == 0 ? "%" : "");
+                    }
+                    at = m.Index + m.Length;
+                }
+                shown.Append(body, at, body.Length - at);
+                if (random.Next(4) == 0) shown.Append(" \n");
+                string subject = shown.ToString();
+
+                var match = engine.Match(subject);
+                var found = search.Find(subject);
+                bool same = match.Success == (found != null);
+                if (same && match.Success)
+                {
+                    matched++;
+                    int g = 2; int index = 0;
+                    same = match.Groups[1].Value == found.Lead && match.Groups[match.Groups.Count - 1].Value == found.Trail;
+                    foreach (System.Text.RegularExpressions.Match m in tokens)
+                    {
+                        if (m.Groups[1].Success)
+                        {
+                            same &= match.Groups[g].Value == found.Before[index] && match.Groups[g + 1].Value == found.Star[index] && match.Groups[g + 2].Value == found.After[index];
+                        }
+                        else
+                        {
+                            same &= match.Groups[g].Value + match.Groups[g + 1].Value + match.Groups[g + 2].Value == found.Value[index];
+                        }
+                        g += 3; index++;
+                    }
+                }
+                if (!same) { differ++; first = first ?? "key " + body + " shown " + subject.Replace("\n", "\\n"); }
+            }
+            check(differ == 0 && matched > 400,
+                $"the reading of a shown line against a key finds the pattern engine's own parts on {trials} random keys and lines ({matched} of them match)" + (differ == 0 ? "" : $"; {differ} differ, the first: {first}"),
+                "the same dress, asterisks, values, sign and percent: or the answers of the rung would move");
+        }
 
         // A text that holds a number the game changes every second (a clock, hit points, gold) is a different text at each value.
         // The cut kept for it is under its SHAPE — the numbers lifted into slots, the key's own form — so a thousand values are

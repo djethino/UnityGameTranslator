@@ -1172,15 +1172,15 @@
     {
       "id": "template/a-template-a-file-already-holds-is-no-longer-written-back",
       "why": "a file made before the rule holds the template's translation: nothing is deleted from it, but once the game is seen expanding the template, that translation no longer reaches the screen — written back, the game could not expand its own text. Since the tick: held until the game's frame is over, even the first time, before any expansion was seen (a file answers at once: written then, the game read the keyword back and could not expand it). The finished line is still sent, until the expansion rung answers it",
-      "file": {"*Activate* ({0}): Add {1} *Power*.": "*Activer* ({0}) : ajoute {1} *Puissance*."},
+      "file": {"*Activate* ({0}): Add {1} *Power*.": "*Activer* ({[!v*0]}) : ajoute {[!v*1]} *Puissance*."},
       "steps": [
         {"f": 5, "t": 1.0, "c": 1, "write": "*Activate* ({0}): Add {1} *Power*.", "shows": "*Activate* ({0}): Add {1} *Power*."},
         {"f": 5, "t": 1.0, "c": 1, "write": "*Activate* (2): Add 3 *Power*.", "shows": "*Activate* (2): Add 3 *Power*."},
-        {"f": 5, "t": 1.0, "c": 1, "write": "<color=#FFB95D>Activate</color> (<color=#F4FF58>2</color>): Add <color=#F4FF58>3</color> <color=#E72F4D>Power</color>.", "shows": "<color=#FFB95D>Activate</color> (<color=#F4FF58>2</color>): Add <color=#F4FF58>3</color> <color=#E72F4D>Power</color>."},
+        {"f": 5, "t": 1.0, "c": 1, "write": "<color=#FFB95D>Activate</color> (<color=#F4FF58>2</color>): Add <color=#F4FF58>3</color> <color=#E72F4D>Power</color>.", "shows": "<color=#FFB95D>Activer</color> (<color=#F4FF58>2</color>) : ajoute <color=#F4FF58>3</color> <color=#E72F4D>Puissance</color>."},
         {"f": 60, "t": 2.0, "tick": true},
         {"f": 90, "t": 3.0, "c": 2, "write": "*Activate* ({0}): Add {1} *Power*.", "shows": "*Activate* ({0}): Add {1} *Power*."}
       ],
-      "queued": ["<color=#FFB95D>Activate</color> (<color=#F4FF58>2</color>): Add <color=#F4FF58>3</color> <color=#E72F4D>Power</color>."]
+      "queued": []
     },
     {
       "id": "pattern/a-number-in-a-known-sentence-is-filled",
@@ -1411,6 +1411,42 @@
       "steps": [
         { "f": 5, "t": 1.0, "c": 1, "write": "Open <b>the</b> door.", "shows": "Open <b>the</b> door." }
       ]
+    },
+    {
+      "id": "template/each-keyword-keeps-its-own-dress-when-the-translation-reorders-them",
+      "why": "a finished line dresses each keyword with its own colour and icon; the translation puts the two the other way round — each takes the dress of the keyword it translates, told by the file's own translation of the keyword, never by its place",
+      "file": { "*Ember*: add [!v*0] *Power*.": "*Puissance* +[!v*0] par *Braise*.", "*Ember*": "Braise", "*Power*": "Puissance" },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "<color=#FF78C1>Ember</color><sprite=\"buff\" name=ember>: add <color=#F4FF58>2</color> <color=#E72F4D>Power</color>.", "shows": "<color=#E72F4D>Puissance</color> +<color=#F4FF58>2</color> par <color=#FF78C1>Braise</color><sprite=\"buff\" name=ember>." }
+      ],
+      "queued": []
+    },
+    {
+      "id": "template/an-icon-between-asterisks-and-a-percent-outside-its-dress-are-expanded-too",
+      "why": "a token may hold a tag (`*<sprite=…>*`, the icon dressed in its name's colour), and a value's `%` may stand after its dress (`<color>100</color>%`) where the key's slot holds it — both rebuilt from the key, both dressed back in the translation",
+      "file": { "Gain <color=#59C8FF>Old Charm</color>*<sprite=\"buff\" name=call>*: lose [!v*0] Units, [!v*1] off.": "Gagner <color=#59C8FF>Charme</color>*<sprite=\"buff\" name=call>* : perdre [!v*0] Unités, [!v*1] de remise." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "Gain <color=#59C8FF>Old Charm</color><color=#59C8FF><sprite=\"buff\" name=call></color>: lose <color=#F4FF58>2</color> Units, <color=#F4FF58>50</color>% off.", "shows": "Gagner <color=#59C8FF>Charme</color><color=#59C8FF><sprite=\"buff\" name=call></color> : perdre <color=#F4FF58>2</color> Unités, <color=#F4FF58>50</color>% de remise." }
+      ],
+      "queued": []
+    },
+    {
+      "id": "template/a-keyword-the-key-holds-between-asterisks-is-answered-from-its-dressed-form",
+      "why": "the file holds the line with its keyword between asterisks, and the same line without them; the game shows the keyword dressed, with no asterisk. The key with the asterisks is the one it was expanded from — answered by the expansion, where the redress could place no tag inside the sentence",
+      "file": { "At dawn, upgrade all *Camp Guards* in the east lane.": "À l'aube, améliorez tous les *gardes du camp* de la voie est.", "At dawn, upgrade all Camp Guards in the east lane.": "À l'aube, améliorez tous les gardes du camp de la voie est." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "At dawn, upgrade all <color=#51FF59>Camp Guards</color> in the east lane.", "shows": "À l'aube, améliorez tous les <color=#51FF59>gardes du camp</color> de la voie est." }
+      ],
+      "queued": []
+    },
+    {
+      "id": "template/the-key-the-line-was-expanded-from-answers-before-the-plain-one",
+      "why": "two keys of the file read the same once the tags are gone: one written with the asterisks the game dresses, one without. The finished line is the expansion of the first — its translation is the answer, not the plain key's that the redress would find",
+      "file": { "Pay <color=#59C8FF>Toll</color>*<sprite=\"buff\" name=pay>*: take the coins.": "Payer <color=#59C8FF>Péage</color>*<sprite=\"buff\" name=pay>* : prendre les pièces.", "Pay <color=#59C8FF>Toll</color><sprite=\"buff\" name=pay>: take the coins.": "Verser <color=#59C8FF>Péage</color><sprite=\"buff\" name=pay> : prendre les pièces." },
+      "steps": [
+        { "f": 5, "t": 1.0, "c": 1, "write": "Pay <color=#59C8FF>Toll</color><color=#59C8FF><sprite=\"buff\" name=pay></color>: take the coins.", "shows": "Payer <color=#59C8FF>Péage</color><color=#59C8FF><sprite=\"buff\" name=pay></color> : prendre les pièces." }
+      ],
+      "queued": []
     }
   ]
 }

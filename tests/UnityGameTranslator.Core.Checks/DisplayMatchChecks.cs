@@ -196,12 +196,22 @@ namespace UnityGameTranslator.Core.Checks
             TranslationFileEntries.WriteInto(json, store);
             string fileText = json.ToString(Newtonsoft.Json.Formatting.None);
             GC.Collect();
-            long readAllocated0 = GC.GetAllocatedBytesForCurrentThread();
-            var readWatch = System.Diagnostics.Stopwatch.StartNew();
-            var reread = TranslationFileEntries.ReadAll(JObject.Parse(fileText));
-            double readMs = readWatch.Elapsed.TotalMilliseconds;
-            long readMb = (GC.GetAllocatedBytesForCurrentThread() - readAllocated0) / 1048576;
-            GC.KeepAlive(reread);
+            // The quickest of three of each: one run of either is at the mercy of the machine, the quickest is what the code costs.
+            double readMs = double.MaxValue, remadeMs = indexMs;
+            long readMb = 0;
+            for (int run = 0; run < 3; run++)
+            {
+                long readAllocated0 = GC.GetAllocatedBytesForCurrentThread();
+                var readWatch = System.Diagnostics.Stopwatch.StartNew();
+                var reread = TranslationFileEntries.ReadAll(JObject.Parse(fileText));
+                readMs = Math.Min(readMs, readWatch.Elapsed.TotalMilliseconds);
+                readMb = (GC.GetAllocatedBytesForCurrentThread() - readAllocated0) / 1048576;
+                GC.KeepAlive(reread);
+                var remake = System.Diagnostics.Stopwatch.StartNew();
+                display.Rebuild();
+                remadeMs = Math.Min(remadeMs, remake.Elapsed.TotalMilliseconds);
+            }
+            indexMs = remadeMs;
             check(indexMs * 2 <= readMs && indexMb * 2 <= readMb,
                 $"the indexes cost at most half of reading the same file: {indexMs:F0} ms and {indexMb} MB against {readMs:F0} ms and {readMb} MB",
                 "built at load, so the load pays them — and a load already blocks the game's main thread; this ceiling is what keeps the next rung from doubling it unnoticed");

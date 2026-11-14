@@ -21,7 +21,20 @@ namespace UnityGameTranslator.Core.TextShaping
     internal static class UnicodeInfo
     {
         /// <summary>The general category of a code point (OtherNotAssigned when Unicode assigns none).</summary>
-        internal static UnicodeCategory CategoryOf(int cp)
+        internal static UnicodeCategory CategoryOf(int cp) => cp >= 0 && cp < LowCategory.Length ? LowCategory[cp] : SearchCategory(cp);
+
+        // The first 256 code points, read once from the table: the question is asked of every letter of every text, and most
+        // of what a game shows is there. Derived from the table, never written beside it.
+        private static readonly UnicodeCategory[] LowCategory = LowCategories();
+
+        private static UnicodeCategory[] LowCategories()
+        {
+            var low = new UnicodeCategory[256];
+            for (int cp = 0; cp < low.Length; cp++) low[cp] = SearchCategory(cp);
+            return low;
+        }
+
+        private static UnicodeCategory SearchCategory(int cp)
         {
             var runs = ShapingTables.GeneralCategories;
             int lo = 0, hi = runs.Length / 3 - 1;
@@ -108,12 +121,30 @@ namespace UnityGameTranslator.Core.TextShaping
         // Manager and the site. What follows is the case of a WHOLE text, which the socle does not hold.
 
         /// <summary>The whole text in capitals (full unconditional uppercase: « ß » gives « SS »). Language-independent, from the pinned Unicode.</summary>
-        internal static string ToUpper(string text) => MapAll(text, CaseTables.UpperKeys, CaseTables.UpperValues);
+        internal static string ToUpper(string text) => MapAll(text, CaseTables.UpperKeys, CaseTables.UpperValues, UpperLow);
 
         /// <summary>The whole text in small letters (unconditional lowercase, letter by letter: no final-sigma rule, which depends on the neighbours).</summary>
-        internal static string ToLower(string text) => MapAll(text, CaseTables.SmallKeys, CaseTables.SmallValues);
+        internal static string ToLower(string text) => MapAll(text, CaseTables.SmallKeys, CaseTables.SmallValues, SmallLow);
 
-        private static string MapAll(string text, int[] keys, string[] values)
+        // The first 256 code points of each table, read once from the generated one: most of what a game shows is there, and
+        // a binary search over every mapping for each letter is the cost of every text the index meets. Derived from the
+        // table, never written beside it: the table stays the only source (an empty string = no mapping).
+        private const int Low = 256;
+        private static readonly string[] UpperLow = LowOf(CaseTables.UpperKeys, CaseTables.UpperValues);
+        private static readonly string[] SmallLow = LowOf(CaseTables.SmallKeys, CaseTables.SmallValues);
+
+        private static string[] LowOf(int[] keys, string[] values)
+        {
+            var low = new string[Low];
+            for (int cp = 0; cp < Low; cp++)
+            {
+                int at = System.Array.BinarySearch(keys, cp);
+                low[cp] = at >= 0 ? values[at] : "";
+            }
+            return low;
+        }
+
+        private static string MapAll(string text, int[] keys, string[] values, string[] low)
         {
             if (string.IsNullOrEmpty(text)) return text;
             System.Text.StringBuilder built = null;
@@ -121,11 +152,13 @@ namespace UnityGameTranslator.Core.TextShaping
             {
                 int cp = CodePointAt(text, i);
                 int length = cp > 0xFFFF ? 2 : 1;
-                int at = System.Array.BinarySearch(keys, cp);
-                if (at >= 0)
+                string mapped;
+                if (cp < Low) mapped = low[cp].Length == 0 ? null : low[cp];
+                else { int at = System.Array.BinarySearch(keys, cp); mapped = at >= 0 ? values[at] : null; }
+                if (mapped != null)
                 {
                     if (built == null) built = new System.Text.StringBuilder(text.Length + 4).Append(text, 0, i);
-                    built.Append(values[at]);
+                    built.Append(mapped);
                 }
                 else if (built != null) built.Append(text, i, length);
                 i += length;

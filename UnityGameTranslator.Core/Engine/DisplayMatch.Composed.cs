@@ -97,7 +97,9 @@ namespace UnityGameTranslator.Core
                 bool inKey = key.IndexOf(' ') >= 0, inValue = entry.ShownOrValue.IndexOf(' ') >= 0;
                 int a = !inKey && inValue ? 1 : 0, b = inKey && !inValue ? 1 : 0;
                 int ks = SpacesWords(key) ? 1 : 0, vs = SpacesWords(entry.ShownOrValue) ? 1 : 0;
-                _spacingOf[key] = (byte)(a * ToTargetBit | b * ToSourceBit | ks * KeySpacedBit | vs * ValueSpacedBit);
+                // A line that says nothing about the language adds nothing and is not kept (most lines of a file).
+                byte bits = (byte)(a * ToTargetBit | b * ToSourceBit | ks * KeySpacedBit | vs * ValueSpacedBit);
+                if (bits != 0) _spacingOf[key] = bits;
                 _toTarget += a; _toSource += b; _keysSpaced += ks; _valuesSpaced += vs;
             }
 

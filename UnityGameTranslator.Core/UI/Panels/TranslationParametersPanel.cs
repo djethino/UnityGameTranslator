@@ -1170,8 +1170,11 @@ namespace UnityGameTranslator.Core.UI.Panels
         private void RefreshRetranslateButton()
         {
             if (_failRetranslateBtn == null) return;
-            _failRetranslateBtn.Enabled = _failure != null
+            // Greyed with its reason BEFORE the click when the AI cannot answer (the same decision as the queue's door), and while an answer is on its way
+            var why = _failure != null ? TranslatorCore.WhyNotAsk(_failure.Key, isOwnUI: false, needsAnswer: true, explicitRequest: true) : AiRefusal.None;
+            _failRetranslateBtn.Enabled = _failure != null && why == AiRefusal.None
                                           && !string.Equals(_retranslateAsked, _failure.Key, StringComparison.Ordinal);
+            _helpZone?.Describe(_failRetranslateBtn, AiAsk.Say(why, TranslatorCore.LanguageConflict) ?? AiAsk.AskedForAnother);
         }
 
         private void OnFailSkipClicked()

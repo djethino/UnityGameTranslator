@@ -1714,7 +1714,12 @@ namespace UnityGameTranslator.Core.UI.Panels
             if (row.RevertBtn != null) row.RevertBtn.Enabled = changed;
 
             if (row.RetranslateBtn != null)
-                row.RetranslateBtn.Enabled = !_pendingRetranslateRows.Contains(row);
+            {
+                // Said BEFORE the click: a button the AI cannot answer is greyed, and hovering it says why (the same decision as the queue's door)
+                var why = TranslatorCore.WhyNotAsk(row.Key, isOwnUI: false, needsAnswer: true, explicitRequest: true);
+                row.RetranslateBtn.Enabled = !_pendingRetranslateRows.Contains(row) && why == AiRefusal.None;
+                _helpZone?.Describe(row.RetranslateBtn, AiAsk.Say(why, TranslatorCore.LanguageConflict) ?? AiAsk.AskedForAnother);
+            }
 
             if (row.PreviewLabel != null)
             {

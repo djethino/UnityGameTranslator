@@ -80,6 +80,14 @@ namespace UnityGameTranslator.Core.Checks
             string door = queue < 0 || queueEnd < 0 ? "" : source.Substring(queue, queueEnd - queue);
             check(door.Contains("WhyNotAsk(") && !door.Contains("ActiveBackendRequiresOnline") && !door.Contains("TextAdmission.ForQueue(") && !door.Contains("Config.IsTranslationEnabled"),
                 "the queue's door asks the one decision and holds none of its conditions", "QueueForTranslation");
+            // a button that asks the AI is greyed BEFORE the click, with the reason said when it is hovered: the row of the Inspector and the Failures tab
+            foreach (var panel in new[] { "InspectorPanel.cs", "TranslationParametersPanel.cs" })
+            {
+                string panelFile = FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Panels", panel));
+                string text = panelFile == null ? "" : System.IO.File.ReadAllText(panelFile);
+                check(text.Contains("TranslatorCore.WhyNotAsk(") && text.Contains("AiAsk.Say(why, TranslatorCore.LanguageConflict)"),
+                    $"{panel}: its retranslation button is greyed with the reason before the click", "WhyNotAsk + AiAsk.Say");
+            }
             int retranslate = source.IndexOf("public static bool RemoveTranslationForRetranslate(", StringComparison.Ordinal);
             string retranslateDoor = retranslate < 0 ? "" : source.Substring(retranslate, 1800);
             check(retranslateDoor.Contains("WhyNotAsk(") && !retranslateDoor.Contains("Config.IsTranslationEnabled"),

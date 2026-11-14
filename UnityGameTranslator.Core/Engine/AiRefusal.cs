@@ -75,6 +75,9 @@ namespace UnityGameTranslator.Core
             }
         }
 
+        /// <summary>What hovering a button that asks the AI says when it CAN be pressed (and what it says otherwise is <see cref="Say"/>).</summary>
+        public const string AskedForAnother = "Ask the AI for another translation. It is kept only when you save";
+
         /// <summary>The refusals that depend on the mod's state, before the text is looked at (the door counts what it met only after these).</summary>
         public static bool IsStateRefusal(AiRefusal why)
             => why == AiRefusal.Off || why == AiRefusal.LanguageConflict || why == AiRefusal.Offline || why == AiRefusal.Empty;

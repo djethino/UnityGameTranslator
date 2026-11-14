@@ -4500,6 +4500,16 @@ namespace UnityGameTranslator.Core
 
         internal static LineWorld EditorWorld() { lock (lockObj) return WriterWorld(); }
 
+        /// <summary>The file's terms, for finding where the terms a source cites are written (cached, forgotten by event).</summary>
+        internal static TermIndex EditorTerms() => Terms();
+
+        /// <summary>A row of the editor has something to say about links: its sentence cites one, or the file holds terms a sentence may cite. Never in a file of the format 1.</summary>
+        internal static bool EditorOpens(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            lock (lockObj) return _termKeys.Count > 0 || (TranslationCache.TryGetValue(key, out var line) && line?.Fields?.Links != null && line.Fields.Links.Count > 0);
+        }
+
         /// <summary>What the term zone shows of a term; <see cref="TermView.Exists"/> false when the key is no line.</summary>
         internal static TermView EditorTerm(string key)
         {

@@ -179,6 +179,10 @@ namespace UnityGameTranslator.Core.UI.Panels
             public LineEdit? Edit;
             /// <summary>The passage whose pill was pressed (the term zone shows its term, Unlink acts on it); -1 when none.</summary>
             public int Selected = -1;
+            /// <summary>The place proposed whose pill was pressed (<c>Link to term</c> acts on it); -1 when none.</summary>
+            public int SelectedPlace = -1;
+            public List<EditorPlace> Places = new List<EditorPlace>();
+            public List<EditorPill> Pills = new List<EditorPill>();
             public Host LinksPreviewRow, PillsHost, LinkActionsRow;
             public LabelHandle LinksPreviewLabel;
             public ButtonHandle LinkBtn, UnlinkBtn, NewTermBtn;
@@ -1352,7 +1356,15 @@ namespace UnityGameTranslator.Core.UI.Panels
                 rowState.Selected = -1;
                 RefreshRow(rowState);
             };
-            linkToTerm = () => SayLinkProblem("Select text first.");
+            linkToTerm = () =>
+            {
+                if (!rowState.Edit.HasValue || rowState.SelectedPlace < 0) { SayLinkProblem("Select text first."); return; }
+                var act = EditorEdit.LinkPlace(rowState.Edit.Value, rowState.Places[rowState.SelectedPlace], TranslatorCore.EditorWorld());
+                if (act.Problem != null) { SayLinkProblem(LinkProblemWords(act.Problem)); return; }
+                rowState.Edit = act.Edit;
+                rowState.SelectedPlace = -1;
+                RefreshRow(rowState);
+            };
             newTerm = () => SayLinkProblem("Select text first.");
 
             // The two answers: the question's edit goes back to the same door with the answer, and what comes of it is told as a save is.
@@ -1414,7 +1426,8 @@ namespace UnityGameTranslator.Core.UI.Panels
         private void Reopen(TextEditRowState row)
         {
             row.Selected = -1;
-            row.Edit = TranslatorCore.EditorHasLinks(row.Key) ? (LineEdit?)TranslatorCore.OpenEditorLine(row.Key) : null;
+            row.SelectedPlace = -1;
+            row.Edit = TranslatorCore.EditorOpens(row.Key) ? (LineEdit?)TranslatorCore.OpenEditorLine(row.Key) : null;
             if (row.Edit.HasValue && row.Input != null) row.Edit = LineEditing.Type(row.Edit.Value, row.Input.Text ?? "");
         }
 
@@ -1425,28 +1438,52 @@ namespace UnityGameTranslator.Core.UI.Panels
         private void RefreshLinks(TextEditRowState row)
         {
             bool linked = row.Edit.HasValue;
-            row.LinksPreviewRow.Visible = linked;
-            row.LinkActionsRow.Visible = linked;
-            // the two acts that need words selected in the field have no selection to read yet: shown never, said when pressed
-            row.LinkBtn.Visible = false;
+            // `New term` needs words selected in the field and the selection cannot be read yet: NEVER shown (a button that cannot succeed is not
+            // offered). `Link to term` is offered on ONE condition — a place proposed has been pressed — and `Unlink` on a passage pressed.
             row.NewTermBtn.Visible = false;
-            if (!linked) { row.PillsHost.Visible = false; row.UnlinkBtn.Visible = false; return; }
+            if (!linked)
+            {
+                row.LinksPreviewRow.Visible = false; row.PillsHost.Visible = false; row.LinkActionsRow.Visible = false;
+                row.LinkBtn.Visible = false; row.UnlinkBtn.Visible = false;
+                return;
+            }
 
             var world = TranslatorCore.EditorWorld();
             var preview = EditorEdit.Preview(row.Edit.Value, world);
-            row.LinksPreviewLabel.Show(EditorEdit.Coloured(preview, p => p.View.Pending ? PendingColour : LinkedColour));
+            row.Places = EditorEdit.Places(row.Edit.Value, TranslatorCore.EditorTerms(), world);
             if (row.Selected >= preview.Passages.Count) row.Selected = -1;
-            PassagePills.Rebuild(row.PillsHost, preview, row.Selected, UIStyles.CalculateMaxPanelWidth(CanvasSize.x) * 0.5f, i => SelectPassage(row, i));
+            if (row.SelectedPlace >= row.Places.Count || (row.SelectedPlace >= 0 && row.Places[row.SelectedPlace].Start < 0)) row.SelectedPlace = -1;
+            row.Pills = EditorEdit.Pills(preview, row.Places, row.Selected, row.SelectedPlace);
+
+            row.LinksPreviewRow.Visible = preview.Passages.Count > 0;
+            if (preview.Passages.Count > 0) row.LinksPreviewLabel.Show(EditorEdit.Coloured(preview, p => p.View.Pending ? PendingColour : LinkedColour));
+            PassagePills.Rebuild(row.PillsHost, row.Pills, UIStyles.CalculateMaxPanelWidth(CanvasSize.x) * 0.5f, i => PressPill(row, i));
             row.UnlinkBtn.Visible = row.Selected >= 0;
+            row.LinkBtn.Visible = row.SelectedPlace >= 0;
+            row.LinkActionsRow.Visible = row.UnlinkBtn.Visible || row.LinkBtn.Visible;
         }
 
-        private void SelectPassage(TextEditRowState row, int index)
+        /// <summary>A pill pressed: a link opens its term (and is the passage <c>Unlink</c> acts on); a place proposed is the one <c>Link to term</c> acts on; a term written nowhere says so.</summary>
+        private void PressPill(TextEditRowState row, int pillIndex)
         {
-            if (!row.Edit.HasValue) return;
-            var preview = EditorEdit.Preview(row.Edit.Value, TranslatorCore.EditorWorld());
-            if (index < 0 || index >= preview.Passages.Count) return;
-            row.Selected = index;
-            OpenTerm(preview.Passages[index].Term);
+            if (!row.Edit.HasValue || pillIndex < 0 || pillIndex >= row.Pills.Count) return;
+            var pill = row.Pills[pillIndex];
+            if (pill.Kind == PillKind.Passage)
+            {
+                var preview = EditorEdit.Preview(row.Edit.Value, TranslatorCore.EditorWorld());
+                if (pill.Index < 0 || pill.Index >= preview.Passages.Count) return;
+                row.Selected = pill.Index;
+                row.SelectedPlace = -1;
+                OpenTerm(preview.Passages[pill.Index].Term);
+            }
+            else
+            {
+                var place = row.Places[pill.Index];
+                row.Selected = -1;
+                row.SelectedPlace = place.Start >= 0 ? pill.Index : -1;
+                OpenTerm(place.Term);
+                if (place.Start < 0) { _statusLabel.Say(place.State + ": " + place.Term); _statusLabel.Tone = Tone.Secondary; }
+            }
             RefreshLinks(row);
         }
 

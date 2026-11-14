@@ -95,9 +95,16 @@ namespace UnityGameTranslator.Core.Checks
                     "the question is written EXACTLY as the socle's wording says it (curly quotes)", question);
                 check(EditorQuestions.AllTexts == Text("edit.all_texts") && EditorQuestions.OnlyThisText == Text("edit.only_this_text"),
                     "the two answers are the socle's words", Text("edit.all_texts") + " / " + Text("edit.only_this_text"));
-                string pills = System.IO.File.ReadAllText(FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Components", "PassagePills.cs")));
-                var tip = System.Text.RegularExpressions.Regex.Match(pills, "LinkedTip = \"([^\"]*)\"");
-                check(tip.Success && tip.Groups[1].Value == Text("edit.line_linked"), "a pill's tooltip is the socle's word for a linked place", Text("edit.line_linked"));
+                check(EditorEdit.LinkedWord == Text("edit.line_linked") && EditorEdit.FoundWord == Text("edit.line_found") && EditorEdit.SeveralWord == Text("edit.line_several")
+                      && EditorEdit.NotFoundWord == Text("edit.line_not_found") && EditorEdit.RefusedWord == Text("edit.line_refused"),
+                    "the five states of a place are the socle's words", string.Join(" / ", new[] { "edit.line_linked", "edit.line_found", "edit.line_several", "edit.line_not_found", "edit.line_refused" }.Select(Text)));
+                // the two buttons that act on a place or on a selection are never offered without it: Link to term only on a place pressed, New term never
+                string panel = System.IO.File.ReadAllText(FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Panels", "InspectorPanel.cs")));
+                var newTerm = System.Text.RegularExpressions.Regex.Matches(panel, @"NewTermBtn\.Visible\s*=\s*([^;]+);");
+                var linkTo = System.Text.RegularExpressions.Regex.Matches(panel, @"\bLinkBtn\.Visible\s*=\s*([^;]+);");
+                bool never = newTerm.Count >= 1 && newTerm.Cast<System.Text.RegularExpressions.Match>().All(m => m.Groups[1].Value.Trim() == "false");
+                bool onlyOnAPlace = linkTo.Count >= 1 && linkTo.Cast<System.Text.RegularExpressions.Match>().All(m => m.Groups[1].Value.Trim() == "false" || m.Groups[1].Value.Trim() == "row.SelectedPlace >= 0");
+                check(never && onlyOnAPlace, "New term is never shown and Link to term only when a place proposed is pressed", "a button that cannot succeed is not offered; they come with the selection of the field");
             }
 
             string showcasePath = FormatTwoIndexChecks.Find(System.IO.Path.Combine("website", "tests", "Fixtures", "format-two", "showcase.json"));

@@ -48,6 +48,7 @@ namespace UnityGameTranslator.Core.Checks
             WhenTwoWordsAskTwoQuestions(check);
             WhenAFileIsOfTheFormat1(check);
             WhatTheRowDrawsOfALinkedSentence(check);
+            WhereATermIsWrittenAndNotLinked(check);
             WhenTheMachineRetranslates(check);
             WhatTheMachineMayNotChange(check);
             WhereTheCorrectionLands(check);
@@ -245,6 +246,57 @@ namespace UnityGameTranslator.Core.Checks
                 "…and the unlinked words are no passage any more, shown plain", "the colour goes with the link");
             var typed = LineEditing.Type(edit, "Pas assez de pièces ! (fin)");
             check(EditorEdit.Changed(typed, world), "a word typed is a change", "judged against the state at opening");
+        }
+
+        // A sentence whose SOURCE cites a term that the translation writes with no link: the places the editor proposes, each with its state, and the act that
+        // makes one a link. Nothing is linked by guessing: a place is proposed, a person links it.
+        private static void WhereATermIsWrittenAndNotLinked(Action<bool, string, string> check)
+        {
+            LineWorld WorldOf(string translation, LineFields fields = null)
+                => new LineWorld
+                {
+                    Lines = new Dictionary<string, TranslationEntry>
+                    {
+                        ["Star Coin"] = Line("Pièce d'étoile", "V", Term("f1", "pièces d'étoile")),
+                        ["Collect the Star Coin."] = Line(translation, "H", fields),
+                    },
+                };
+            TermIndex TermsOf(LineWorld world) => TermIndex.Build(world.Lines.Select(kv => new KeyValuePair<string, TranslationLine>(kv.Key, kv.Value.ToLine())));
+            List<EditorPlace> PlacesOf(LineWorld world, out LineEdit edit)
+            {
+                edit = LineWriter.Open("Collect the Star Coin.", world.Lines["Collect the Star Coin."], world);
+                return EditorEdit.Places(edit, TermsOf(world), world);
+            }
+
+            var one = WorldOf("Ramassez la pièce d'étoile.");
+            var places = PlacesOf(one, out var edit1);
+            check(places.Count == 1 && places[0].Term == "Star Coin" && places[0].State == EditorEdit.FoundWord && edit1.Text.Substring(places[0].Start, places[0].Length).ToLowerInvariant() == "pièce d'étoile",
+                "a term the source cites and the translation writes once is a place proposed (Found)", "the words as the term writes them, nothing linked");
+
+            var twice = WorldOf("Ramassez la pièce d'étoile, puis une autre pièce d'étoile.");
+            var several = PlacesOf(twice, out _);
+            check(several.Count == 2 && several.All(p => p.State == EditorEdit.SeveralWord), "written twice: two places, each Found several times", "which one is the link is not known");
+
+            var none = PlacesOf(WorldOf("Ramassez la monnaie."), out _);
+            check(none.Count == 1 && none[0].Start < 0 && none[0].State == EditorEdit.NotFoundWord, "written nowhere: Not found, no place", "a pill that says so, no act");
+
+            var refusedFields = new LineFields(false, null, null, null, null, null, new[] { "Star Coin" });
+            var refused = PlacesOf(WorldOf("Ramassez la pièce d'étoile.", refusedFields), out _);
+            check(refused.Count == 1 && refused[0].State == EditorEdit.RefusedWord && refused[0].Start < 0, "a term the sentence refuses (unlinked) is Not this term, never proposed", "a decision a person took");
+
+            var preview = EditorEdit.Preview(edit1, one);
+            var pills = EditorEdit.Pills(preview, places, -1, -1);
+            check(pills.Count == 1 && pills[0].Kind == PillKind.Place && pills[0].Tip == EditorEdit.FoundWord, "the pills are the passages, then the places, each tipped with its state", "one place, one pill");
+
+            var act = EditorEdit.LinkPlace(edit1, places[0], one);
+            var linkedPreview = EditorEdit.Preview(act.Edit, one);
+            check(act.Problem == null && linkedPreview.Passages.Count == 1 && linkedPreview.Passages[0].Term == "Star Coin" && !linkedPreview.Pending && EditorEdit.Changed(act.Edit, one),
+                "Link to term on a place makes it a passage of that term, with no question (the words are a known writing), and Save wakes", "a link is a person's act");
+            var finished = LineWriter.Finish(act.Edit, one);
+            check(finished.Refused == null && finished.Question == null && finished.Fields != null && finished.Fields.Links != null && finished.Fields.Links.Count == 1 && finished.Value == "Ramassez la [!g*0].",
+                "…and saving writes the link and the marker", "the line the file will hold");
+            check(EditorEdit.Places(act.Edit, TermsOf(one), one).Count == 0,
+                "once linked, the term is no place proposed any more", "it is a passage now");
         }
 
         private static TermIndex Terms(LineWorld world)

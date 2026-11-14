@@ -12,37 +12,25 @@ namespace UnityGameTranslator.Core.UI.Components
     /// </summary>
     internal static class PassagePills
     {
-        /// <summary>The words a pill shows are cut here: a passage of a whole sentence would be a pill the size of the row.</summary>
-        private const int LongestWords = 24;
-
-        /// <summary>The tooltip of a pill: the site's word for a place that is a link (<c>editor.line_linked</c>, held to <c>spec/wording.json</c> by a check).</summary>
-        internal const string LinkedTip = "Linked";
-
         /// <summary>
-        /// The pills of a preview, rebuilt into <paramref name="host"/>. <paramref name="selected"/> is the passage that is open (its
-        /// pill is lit), or -1. <paramref name="pressed"/> is told the passage's index in <see cref="LinePreview.Passages"/>.
+        /// The pills of a row (<see cref="EditorEdit.Pills"/>: the links, then the places proposed), rebuilt into <paramref name="host"/>.
+        /// <paramref name="pressed"/> is told the pill's position in the list given; what a press means is the panel's.
         /// </summary>
-        public static void Rebuild(Host host, LinePreview preview, int selected, float availableWidth, Action<int> pressed)
+        public static void Rebuild(Host host, IReadOnlyList<EditorPill> pills, float availableWidth, Action<int> pressed)
         {
             host.Clear();
             var badges = new List<Badge>();
-            var indices = new List<int>();
-            foreach (var passage in preview.Passages)
-            {
-                string words = EditorEdit.Words(preview, passage);
-                if (words.Length > LongestWords) words = words.Substring(0, LongestWords - 1) + "…";
+            foreach (var pill in pills)
                 badges.Add(new Badge
                 {
-                    Text = string.IsNullOrEmpty(words) ? passage.Term ?? "?" : words,
-                    Tone = passage.Index == selected ? BadgeTone.Good : passage.View.Pending ? BadgeTone.Attention : BadgeTone.Plain,
+                    Text = pill.Text,
+                    Tone = pill.Tone,
                     Kind = BadgeKind.Origin,   // (the strip reads the tone and the text; the kind belongs to the badges of a translation)
-                    Tip = LinkedTip,
+                    Tip = pill.Tip,
                 });
-                indices.Add(passage.Index);
-            }
             host.Visible = badges.Count > 0;
             if (badges.Count == 0) return;
-            BadgeStrip.CreatePressable(host, "PassagePills", badges, availableWidth, i => pressed(indices[i]));
+            BadgeStrip.CreatePressable(host, "PassagePills", badges, availableWidth, pressed);
         }
     }
 }

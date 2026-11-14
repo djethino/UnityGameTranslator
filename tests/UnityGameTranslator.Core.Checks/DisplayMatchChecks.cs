@@ -29,6 +29,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatKeepingUnknownWordsCosts(check);
             WhenAKeptLineReadsBetterWhole(check);
             WhenAnOpenHoleKeepsAName(check);
+            WhatAnOpenHoleCosts(check);
             WhatTemplatesAsPiecesCost(check);
             TEMPDump();
             WhatTheHoledRungCosts(check);
@@ -706,6 +707,39 @@ namespace UnityGameTranslator.Core.Checks
             check(Kept(Made(true), "<b>Zed</b> gave <i>Maren</i> a gift.") == "<b>Zed</b> a offert un cadeau à <i>Maren</i>.", "…a name the game wrapped whole in its tag is kept, the tag with it", "Inside(valeur)");
             check(Kept(Made(true), "Tabcdefgh") == null, "the start of a word is never a name (`Ta` before `bcdefgh`)", "UAX #14: no break between `a` and `b`");
             check(Made(true).ByToken("Zed gave Maren a gift.") == null, "the ladder's rung does not keep: with a translation, the line goes to it", "kept is null there, as for a number hole");
+        }
+
+        // What keeping a name in an OPEN hole costs (the bench switch ON): 50 000 words and 5 000 templates `[!T*0] anchorN [!T*1]` (an open hole at both
+        // ends: the shape that tries the most spans), then texts of 200, 2 000 and 20 000 characters, the same text asked once, through Keeping.
+        private static void WhatAnOpenHoleCosts(Action<bool, string, string> check)
+        {
+            var store = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 50000; i++) store["w" + i] = Line("t" + i);
+            for (int i = 0; i < 5000; i++) store["[!T*0] anchor" + i + " [!T*1]"] = Line("[!T*0] a" + i + " [!T*1]");
+            var report = new System.Text.StringBuilder();
+            double worstOn = 0, worstOff = 0;
+            foreach (bool on in new[] { false, true })
+            {
+                var display = new DisplayMatch(store);
+                display.OpenHolesKeep = on;
+                display.Rebuild();
+                var random = new Random(31);
+                foreach (int chars in new[] { 200, 2000, 20000 })
+                {
+                    var sb = new System.Text.StringBuilder();
+                    while (sb.Length < chars) sb.Append(random.Next(2) == 0 ? "zq" + random.Next(100000) : "w" + random.Next(50000)).Append(" anchor").Append(random.Next(20)).Append(' ');
+                    string text = sb.ToString();
+                    GC.Collect();
+                    long a0 = GC.GetAllocatedBytesForCurrentThread();
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    display.Keeping(text, out _);
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                    if (on) worstOn = Math.Max(worstOn, ms); else worstOff = Math.Max(worstOff, ms);
+                    report.Append($"[{(on ? "ON" : "off")} {text.Length} chars] {ms:F1} ms {kb} KB; ");
+                }
+            }
+            check(true, $"MEASURED keeping a name in an open hole, switch off then on (worst {worstOff:F0} ms off, {worstOn:F0} ms on): " + report, "templates with an open hole at both ends, the shape that tries the most spans");
         }
 
         // What the composition costs once a TEMPLATE is a piece of a line (a key with holes, tried on every span of a line from an edge to an

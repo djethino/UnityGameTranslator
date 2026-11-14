@@ -47,6 +47,7 @@ namespace UnityGameTranslator.Core.Checks
             WhenAWordNoTermKnowsIsTyped(check);
             WhenTwoWordsAskTwoQuestions(check);
             WhenAFileIsOfTheFormat1(check);
+            WhatTheRowDrawsOfALinkedSentence(check);
             WhenTheMachineRetranslates(check);
             WhatTheMachineMayNotChange(check);
             WhereTheCorrectionLands(check);
@@ -88,7 +89,7 @@ namespace UnityGameTranslator.Core.Checks
             string panels = Path.Combine(core, "UI", "Panels");
             string inspector = File.ReadAllText(Path.Combine(panels, "InspectorPanel.cs")).Replace("\r\n", "\n");
             string failures = File.ReadAllText(Path.Combine(panels, "TranslationParametersPanel.cs")).Replace("\r\n", "\n");
-            check(Regex.IsMatch(inspector, @"string notSaved = TranslatorCore\.SetTranslationFromEditor\([^;]*;\s*if \(notSaved != null\)\s*\{\s*_statusLabel\.Say\(notSaved\);")
+            check(Regex.IsMatch(inspector, @"if \(saved\.NotSaved != null\)\s*\{\s*_statusLabel\.Say\(saved\.NotSaved\);")
                   && Regex.IsMatch(failures, @"string notSaved = TranslatorCore\.SetTranslationFromEditor\([^;]*;\s*if \(notSaved != null\)\s*\{\s*_failStatus\.Say\(notSaved\);"),
                 "both panels that save a correction say a refusal in their status line and stop — never « Saved »",
                 "Inspector.Status (screens/inspector.json) and Failures.FailStatus (screens/tools.json): the lines the screens already say their other refusals in");
@@ -200,6 +201,50 @@ namespace UnityGameTranslator.Core.Checks
             var again = LineWriter.Retranslated("Play", lines["Play"], "Jouer encore", TermIndex.Build(new KeyValuePair<string, TranslationLine>[0]), world);
             check(again.Refused == null && again.Value == "Jouer encore" && again.Fields == null,
                 "a retranslation of such a line is the model's text, as it was", "no field, nothing to find");
+
+            // What a player of today sees of the question the editor row can now ask: NOTHING. Many corrections, of many shapes, of many lines
+            // of a file of the format 1 — none of them asks, none is refused for want of an answer, each is written as the string it was.
+            var random = new Random(1114);
+            var keys = new[] { "Play", "Collect the Star Coin.", "Not enough Star Coins!", "[!v*0] coins", "<b>Hold</b> to run", "Note [!g*0] (jeu)" };
+            var bank = new[] { "Jouer", "Ramassez la pièce d'étoile.", "pièces d'étoile", "Pas assez de [!g*0] !", "<b>Maintenez</b>", "", " ", "x", "[!g*3]", "[!L*a]", "[!T*0]", "a b c d e f g h i j k l m n o p" };
+            int asked = 0, refused = 0, written = 0, tried = 3000;
+            for (int t = 0; t < tried; t++)
+            {
+                var plain = new Dictionary<string, TranslationEntry>();
+                foreach (string k in keys) plain[k] = Line(bank[random.Next(bank.Length)], random.Next(2) == 0 ? "A" : "H");
+                string key = keys[random.Next(keys.Length)];
+                string text = string.Join(random.Next(2) == 0 ? " " : "", Enumerable.Range(0, random.Next(0, 4)).Select(_ => bank[random.Next(bank.Length)]));
+                var done = LineWriter.Correct(key, plain[key], text, new LineWorld { Lines = plain });
+                if (done.Question.HasValue || done.Refused == LineWriter.NeedsAnswer) asked++;
+                else if (done.Refused != null) refused++;
+                else written++;
+            }
+            check(asked == 0 && written > tried / 2, $"no correction of a line of a file of the format 1 ever asks a question ({tried} tried: {written} written, {refused} refused for another reason, {asked} asked)",
+                "the row's question is there for a sentence with a link; a player of today has none, so the row looks as it did");
+            check(EditorQuestions.Words(new EditQuestion { Entry = "Star Coin", Text = "pièces stellaires" }) == "“pièces stellaires” is a new form of “Star Coin”. Apply to:"
+                  && EditorQuestions.AllTexts == "All texts" && EditorQuestions.OnlyThisText == "Only this text",
+                "the question and its two answers are said in the site's words (editor.question, editor.all_texts, editor.only_this_text)", "the same fact reads the same in every editor");
+        }
+
+        // What an editor row draws of a sentence that cites a term (Engine/EditorEdit, the preview, the pills, the act on a passage), on the socle's own
+        // example: nothing is drawn by the panel that this does not say first.
+        private static void WhatTheRowDrawsOfALinkedSentence(Action<bool, string, string> check)
+        {
+            var world = World();
+            var edit = LineWriter.Open("Not enough Star Coin!", world.Lines["Not enough Star Coin!"], world);
+            var preview = EditorEdit.Preview(edit, world);
+            check(preview.Passages.Count == 1 && preview.Text == "Pas assez de pièces d'étoile !" && EditorEdit.Words(preview, preview.Passages[0]) == "pièces d'étoile",
+                "the preview holds the sentence in clear and the words of each passage", "never a marker");
+            string coloured = EditorEdit.Coloured(preview, p => "#6CB6FF");
+            check(coloured == "Pas assez de <color=#6CB6FF>pièces d'étoile</color> !", "the words that come from a term are in colour, the rest as it is", coloured);
+            check(!EditorEdit.Changed(edit, world), "a sentence just opened differs from the file in nothing", "Save stays grey");
+            var unlinked = EditorEdit.Unlink(edit, 0, world);
+            check(unlinked.Problem == null && unlinked.Edit.Text == edit.Text && EditorEdit.Changed(unlinked.Edit, world),
+                "unlinking changes no word and still counts as a change", "the row's Save must wake for it");
+            check(EditorEdit.Preview(unlinked.Edit, world).Passages.Count == 0 && EditorEdit.Coloured(EditorEdit.Preview(unlinked.Edit, world), p => "#6CB6FF") == "Pas assez de pièces d'étoile !",
+                "…and the unlinked words are no passage any more, shown plain", "the colour goes with the link");
+            var typed = LineEditing.Type(edit, "Pas assez de pièces ! (fin)");
+            check(EditorEdit.Changed(typed, world), "a word typed is a change", "judged against the state at opening");
         }
 
         private static TermIndex Terms(LineWorld world)

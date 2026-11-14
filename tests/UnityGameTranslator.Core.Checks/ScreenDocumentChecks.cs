@@ -441,7 +441,7 @@ namespace UnityGameTranslator.Core.Checks
 
                     Wiring(check, component, source, part);
                 }
-                check(owners == 2, "two components own a part: the status card and the community list", $"found {owners}");
+                check(owners == 3, "three components own a part: the status card, the community list and the term zone", $"found {owners}");
             }
 
             // ── Every panel built from a document hands the builder what the document needs ──

@@ -1087,6 +1087,42 @@ namespace UnityGameTranslator.Core.UI.Panels
             }
         }
 
+        /// <summary>
+        /// Make the window wider by what a zone beside the content needs, when the canvas holds it (the same ceiling every width has,
+        /// <see cref="UIStyles.CalculateMaxPanelWidth"/>). Returns how much it was widened — 0 when there is no room, which is the caller's
+        /// to answer (a screen too small for two zones shows ONE, with its way back). Said by the caller, never by a tick; kept off the
+        /// record like <see cref="ResizeTo"/>: a width set here is not the person's and is not saved.
+        /// </summary>
+        protected float WidenBy(float extra)
+        {
+            if (Rect == null || extra <= 0f) return 0f;
+            float room = UIStyles.CalculateMaxPanelWidth(CanvasSize.x) - Rect.rect.width;
+            if (room < extra || SharesSectionRect) return 0f;
+            _isProgrammaticResize = true;
+            try
+            {
+                Rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Rect.rect.width + extra);
+                EnsureValidPosition();
+                if (Dragger != null) Dragger.OnEndResize();
+            }
+            finally { _isProgrammaticResize = false; }
+            return extra;
+        }
+
+        /// <summary>Take back what <see cref="WidenBy"/> gave.</summary>
+        protected void NarrowBy(float extra)
+        {
+            if (Rect == null || extra <= 0f) return;
+            _isProgrammaticResize = true;
+            try
+            {
+                Rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Math.Max(MinWidth, Rect.rect.width - extra));
+                EnsureValidPosition();
+                if (Dragger != null) Dragger.OnEndResize();
+            }
+            finally { _isProgrammaticResize = false; }
+        }
+
         #region Dynamic Sizing
 
         /// <summary>

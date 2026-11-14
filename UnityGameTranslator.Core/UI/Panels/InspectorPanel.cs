@@ -166,6 +166,28 @@ namespace UnityGameTranslator.Core.UI.Panels
             public ButtonHandle RevertBtn;
 
             /// <summary>
+            /// The question the last Save came back with, and the edit to keep with it (the words typed and every answer already
+            /// given): both null while nothing is asked. A change of the words abandons them — the question was about other words.
+            /// </summary>
+            public EditQuestion? Asked;
+            public LineEdit? Kept;
+
+            /// <summary>
+            /// The conversation of a sentence that cites a term (null for every line of a file of the format 1): the words typed, the
+            /// links, the question. Opened with the row and again after each write; the field's text is told to it at every change.
+            /// </summary>
+            public LineEdit? Edit;
+            /// <summary>The passage whose pill was pressed (the term zone shows its term, Unlink acts on it); -1 when none.</summary>
+            public int Selected = -1;
+            public Host LinksPreviewRow, PillsHost, LinkActionsRow;
+            public LabelHandle LinksPreviewLabel;
+            public ButtonHandle LinkBtn, UnlinkBtn, NewTermBtn;
+            public string KeptTag;
+            public Host QuestionRow;
+            public LabelHandle QuestionLabel;
+            public ButtonHandle AllTextsBtn, OnlyThisBtn;
+
+            /// <summary>
             /// What the AI last proposed for this line, or null. Kept so that saving it untouched
             /// can be filed as "A" — the machine wrote it — instead of claiming a human did.
             /// </summary>
@@ -235,6 +257,9 @@ namespace UnityGameTranslator.Core.UI.Panels
             _textEditRow = _screen.Host("TextEditRow");
             _textEditCountLabel = _screen.Label("TextEditCount");
             _textEditList = _screen.List("TextEditScroll");
+            _termHost = _screen.Host("TermHost");
+            _termZone = new TermZone();
+            _termZone.CreateUI(_termHost, CloseTerm);
             _unfoldedList = new UnfoldedList(_textEditList, _fieldAreas);
             _textFontNoticeLabel = _screen.Label("TextFontNotice");
             _cancelBtn = _screen.Button("CancelBtn");
@@ -615,6 +640,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             _pendingRetranslateRows.Clear();
             _textRowsToBuild.Clear();
             _textRowsBuilt = 0;
+            CloseTerm();
             _textEditRow.Visible = false;
             _textEditList.Clear();
             ForgetShares();
@@ -817,6 +843,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             _pendingRetranslateRows.Clear();
             _textRowsToBuild.Clear();
             _textRowsBuilt = 0;
+            CloseTerm();
             _textEditRow.Visible = false;
             _textEditList.Clear();
             ForgetShares();
@@ -1198,7 +1225,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             // itself renders its markup literally (richText false in the document): what is edited
             // here is the file's exact text, and `<color=…>` has to be seen to be preserved. The
             // rendering is shown separately, right under the field.
-            Action save = null, retranslate = null, revert = null;
+            Action save = null, retranslate = null, revert = null, answerAll = null, answerOnly = null, linkToTerm = null, unlink = null, newTerm = null;
             var row = _screen.Instantiate("TextEditEntry", _textEditList.Rows, act =>
             {
                 switch (act)
@@ -1206,6 +1233,11 @@ namespace UnityGameTranslator.Core.UI.Panels
                     case "save": return () => save?.Invoke();
                     case "retranslate": return () => retranslate?.Invoke();
                     case "revert": return () => revert?.Invoke();
+                    case "answerAll": return () => answerAll?.Invoke();
+                    case "answerOnly": return () => answerOnly?.Invoke();
+                    case "linkToTerm": return () => linkToTerm?.Invoke();
+                    case "unlink": return () => unlink?.Invoke();
+                    case "newTerm": return () => newTerm?.Invoke();
                     default: return null;
                 }
             });
@@ -1247,11 +1279,23 @@ namespace UnityGameTranslator.Core.UI.Panels
                 Input = input,
                 SourceField = sourceField,
                 TagChip = tagChip,
-                PreviewLabel = previewLabel
+                PreviewLabel = previewLabel,
+                QuestionRow = row.Host("QuestionRow"),
+                QuestionLabel = row.Label("QuestionText"),
+                LinksPreviewRow = row.Host("LinksPreviewRow"),
+                LinksPreviewLabel = row.Label("LinksPreview"),
+                PillsHost = row.Host("PillsHost"),
+                LinkActionsRow = row.Host("LinkActionsRow"),
+                LinkBtn = row.Button("LinkBtn"),
+                UnlinkBtn = row.Button("UnlinkBtn"),
+                NewTermBtn = row.Button("NewTermBtn"),
+                AllTextsBtn = row.Button("AllTextsBtn"),
+                OnlyThisBtn = row.Button("OnlyThisBtn")
             };
             string capturedKey = entry.originalKey;
             object capturedComponent = entry.component;
             var capturedNumbers = entry.liveNumbers;
+            Reopen(rowState);
 
             var saveBtn = row.Button("SaveBtn");
             var retranslateBtn = row.Button("RetranslateBtn");
@@ -1293,26 +1337,27 @@ namespace UnityGameTranslator.Core.UI.Panels
 
                 // 🔴 A refusal is SAID where the other refusals are (the Status line), and nothing else happens: no write to the
                 // component, no « Saved! », no new tag on the row. The door used to return nothing, and this said « Saved! » over it.
-                string notSaved = TranslatorCore.SetTranslationFromEditor(capturedKey, newValue, tag);
-                if (notSaved != null)
-                {
-                    _statusLabel.Say(notSaved);
-                    _statusLabel.Tone = Tone.Warning;
-                    return;
-                }
+                rowState.KeptTag = tag;
+                Saved(rowState, TranslatorCore.SaveFromEditor(capturedKey, newValue, tag, rowState.Edit, null), newValue, tag, capturedComponent, capturedNumbers);
+            };
 
-                // Apply immediately to the component, with the live numbers re-injected.
-                // ⚠ TextTargets, not TypeHelper: the latter is the uGUI answer and does nothing
-                // for a UI Toolkit element — the edit would be written to the file and never
-                // appear, which reads as the save having failed. It says its own failures.
-                TextTargets.Write(capturedComponent,
-                    TextNormalization.RestoreNumbersFromPlaceholders(newValue, capturedNumbers));
-
-                _statusLabel.Say(tag == "A" ? "AI translation applied" : "Saved!");
-                _statusLabel.Tone = Tone.Success;
-                rowState.TagChip.Retag(tag);
+            // The acts on a passage. Unlink needs a passage pressed; the two that need words selected in the field say so until the
+            // selection can be read (the probe under IL2CPP is not made: nothing here guesses at a selection).
+            unlink = () =>
+            {
+                if (!rowState.Edit.HasValue || rowState.Selected < 0) { SayLinkProblem("Select text first."); return; }
+                var act = EditorEdit.Unlink(rowState.Edit.Value, rowState.Selected, TranslatorCore.EditorWorld());
+                if (act.Problem != null) { SayLinkProblem(LinkProblemWords(act.Problem)); return; }
+                rowState.Edit = act.Edit;
+                rowState.Selected = -1;
                 RefreshRow(rowState);
             };
+            linkToTerm = () => SayLinkProblem("Select text first.");
+            newTerm = () => SayLinkProblem("Select text first.");
+
+            // The two answers: the question's edit goes back to the same door with the answer, and what comes of it is told as a save is.
+            answerAll = () => Answered(rowState, EditAnswer.AllTexts, input, capturedKey, capturedComponent, capturedNumbers);
+            answerOnly = () => Answered(rowState, EditAnswer.OnlyThisText, input, capturedKey, capturedComponent, capturedNumbers);
 
             retranslate = () =>
             {
@@ -1333,8 +1378,9 @@ namespace UnityGameTranslator.Core.UI.Panels
             revert = () =>
             {
                 // Back to what the file holds — the AI's proposal and anything typed both go.
-                input.Text = TranslatorCore.GetTranslationValue(capturedKey) ?? capturedKey;
+                input.Text = TranslatorCore.GetTranslationShown(capturedKey) ?? capturedKey;
                 rowState.AiProposal = null;
+                Ask(rowState, null, null);
                 rowState.TagChip.Retag(TranslatorCore.GetTranslationTag(capturedKey));
                 _statusLabel.Say("Back to the saved translation");
                 _statusLabel.Tone = Tone.Secondary;
@@ -1351,8 +1397,161 @@ namespace UnityGameTranslator.Core.UI.Panels
             if (input.Area != null)
                 rowShares.Add(input.Area, () => LinesIn(input.Area), UIStyles.RowHeightSmall, 0, least: TranslationFieldFloor);
             if (rowShares.Any) _fieldAreas.Add((rowShares, row.Root));
-            input.Changed += _ => { RefreshRow(rowState); BodySized(); };
+            input.Changed += _ =>
+            {
+                if (rowState.Edit.HasValue) rowState.Edit = LineEditing.Type(rowState.Edit.Value, input.Text ?? "");
+                Ask(rowState, null, null);
+                RefreshRow(rowState);
+                BodySized();
+            };
             RefreshRow(rowState);
+        }
+
+        // The colour of the words that come from a term in the preview: the ordinary link, and the words changed that nobody has said what they are.
+        private const string LinkedColour = "#6CB6FF", PendingColour = "#FFB454";
+
+        /// <summary>Open the conversation of a row whose sentence cites a term; none for any line of a file of the format 1.</summary>
+        private void Reopen(TextEditRowState row)
+        {
+            row.Selected = -1;
+            row.Edit = TranslatorCore.EditorHasLinks(row.Key) ? (LineEdit?)TranslatorCore.OpenEditorLine(row.Key) : null;
+            if (row.Edit.HasValue && row.Input != null) row.Edit = LineEditing.Type(row.Edit.Value, row.Input.Text ?? "");
+        }
+
+        /// <summary>
+        /// The preview in colour, the pills and the acts of a row that has a conversation; all hidden for a row that has none (every line of a file of
+        /// the format 1: nothing is drawn, nothing is built).
+        /// </summary>
+        private void RefreshLinks(TextEditRowState row)
+        {
+            bool linked = row.Edit.HasValue;
+            row.LinksPreviewRow.Visible = linked;
+            row.LinkActionsRow.Visible = linked;
+            // the two acts that need words selected in the field have no selection to read yet: shown never, said when pressed
+            row.LinkBtn.Visible = false;
+            row.NewTermBtn.Visible = false;
+            if (!linked) { row.PillsHost.Visible = false; row.UnlinkBtn.Visible = false; return; }
+
+            var world = TranslatorCore.EditorWorld();
+            var preview = EditorEdit.Preview(row.Edit.Value, world);
+            row.LinksPreviewLabel.Show(EditorEdit.Coloured(preview, p => p.View.Pending ? PendingColour : LinkedColour));
+            if (row.Selected >= preview.Passages.Count) row.Selected = -1;
+            PassagePills.Rebuild(row.PillsHost, preview, row.Selected, UIStyles.CalculateMaxPanelWidth(CanvasSize.x) * 0.5f, i => SelectPassage(row, i));
+            row.UnlinkBtn.Visible = row.Selected >= 0;
+        }
+
+        private void SelectPassage(TextEditRowState row, int index)
+        {
+            if (!row.Edit.HasValue) return;
+            var preview = EditorEdit.Preview(row.Edit.Value, TranslatorCore.EditorWorld());
+            if (index < 0 || index >= preview.Passages.Count) return;
+            row.Selected = index;
+            OpenTerm(preview.Passages[index].Term);
+            RefreshLinks(row);
+        }
+
+        private void SayLinkProblem(string words)
+        {
+            _statusLabel.Say(words);
+            _statusLabel.Tone = Tone.Warning;
+        }
+
+        private static string LinkProblemWords(string code)
+        {
+            switch (code)
+            {
+                case "already-a-term": return "Already linked to a term.";
+                case "answer-first": return EditorQuestions.AnswerFirst;
+                case "bad-selection": return "Select text first.";
+                default: return "This cannot be done here. Error code: " + code;
+            }
+        }
+
+        // ── The term zone: to the RIGHT of the sentence, opened by a pill, closed by « Close » ──
+
+        private TermZone _termZone;
+        private Host _termHost;
+        private float _widenedBy;
+        private bool _listHiddenForTerm;
+
+        /// <summary>
+        /// Show a term beside the sentences. The window gets wider by the zone's width when the canvas holds it; when it does not (a small
+        /// screen, one window), the list of sentences steps aside and the zone is the ONE panel visible, with its way back — never two
+        /// panels squeezed. The sentences' fields keep their text: they are hidden, not rebuilt.
+        /// </summary>
+        private void OpenTerm(string termKey)
+        {
+            if (string.IsNullOrEmpty(termKey)) return;
+            bool wasOpen = _termZone.Open != null;
+            _termZone.Show(_termHost, TranslatorCore.EditorTerm(termKey));
+            if (wasOpen) return;
+            _widenedBy = WidenBy(TermZoneWidth);
+            if (_widenedBy <= 0f) { _textEditList.Visible = false; _listHiddenForTerm = true; }
+            BodySized();
+        }
+
+        private void CloseTerm()
+        {
+            if (_termZone == null || _termZone.Open == null) return;
+            _termZone.Hide(_termHost);
+            if (_widenedBy > 0f) { NarrowBy(_widenedBy); _widenedBy = 0f; }
+            if (_listHiddenForTerm) { _textEditList.Visible = true; _listHiddenForTerm = false; }
+            BodySized();
+        }
+
+        /// <summary>The zone's own width, from its document (<c>TermHost</c> asks for at least this much).</summary>
+        private static float TermZoneWidth => Doc.Nodes["TermHost"].Int("minWidth") ?? 260;
+
+        /// <summary>What a save came to, told where the others are told; a question opens the row's, a write closes it.</summary>
+        private void Saved(TextEditRowState row, EditorSave saved, string newValue, string tag, object component, Dictionary<int, string> numbers)
+        {
+            if (saved.Question.HasValue)
+            {
+                Ask(row, saved.Question, saved.Edit);
+                _statusLabel.Say(EditorQuestions.AnswerFirst);
+                _statusLabel.Tone = Tone.Secondary;
+                RefreshRow(row);
+                return;
+            }
+            Ask(row, null, null);
+            if (saved.NotSaved == null) Reopen(row);
+            // 🔴 A refusal is SAID where the other refusals are (the Status line), and nothing else happens: no write to the
+            // component, no « Saved! », no new tag on the row.
+            if (saved.NotSaved != null)
+            {
+                _statusLabel.Say(saved.NotSaved);
+                _statusLabel.Tone = Tone.Warning;
+                RefreshRow(row);
+                return;
+            }
+
+            // Apply immediately to the component, with the live numbers re-injected.
+            // ⚠ TextTargets, not TypeHelper: the latter is the uGUI answer and does nothing
+            // for a UI Toolkit element — the edit would be written to the file and never
+            // appear, which reads as the save having failed. It says its own failures.
+            TextTargets.Write(component, TextNormalization.RestoreNumbersFromPlaceholders(newValue, numbers));
+
+            _statusLabel.Say(tag == "A" ? "AI translation applied" : "Saved!");
+            _statusLabel.Tone = Tone.Success;
+            row.TagChip.Retag(tag);
+            RefreshRow(row);
+        }
+
+        private void Answered(TextEditRowState row, EditAnswer answer, FieldHandle input, string key, object component, Dictionary<int, string> numbers)
+        {
+            if (!row.Kept.HasValue) return;
+            string newValue = input.Text;
+            Saved(row, TranslatorCore.SaveFromEditor(key, newValue, row.KeptTag ?? "H", row.Kept, answer), newValue, row.KeptTag ?? "H", component, numbers);
+        }
+
+        /// <summary>Open the row's question (with the edit to keep), or close it with null.</summary>
+        private static void Ask(TextEditRowState row, EditQuestion? question, LineEdit? kept)
+        {
+            row.Asked = question;
+            row.Kept = kept;
+            if (row.QuestionRow == null) return;
+            row.QuestionRow.Visible = question.HasValue;
+            if (question.HasValue) row.QuestionLabel?.Say(EditorQuestions.Words(question.Value));
         }
 
         /// <summary>
@@ -1365,7 +1564,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             if (string.IsNullOrEmpty(fieldText)) return false;
             // No entry yet: the field was prefilled with the source text, so saving it verbatim
             // would file the source as its own translation — still nothing worth saving.
-            string stored = TranslatorCore.GetTranslationValue(key) ?? key;
+            string stored = TranslatorCore.GetTranslationShown(key) ?? key;
             return !string.Equals(fieldText, stored, StringComparison.Ordinal);
         }
 
@@ -1379,7 +1578,8 @@ namespace UnityGameTranslator.Core.UI.Panels
             if (row?.Input == null) return;
 
             string field = row.Input.Text ?? "";
-            bool changed = HasUnsavedEdit(row.Key, row.Input.Text);
+            bool changed = HasUnsavedEdit(row.Key, row.Input.Text)
+                           || (row.Edit.HasValue && EditorEdit.Changed(row.Edit.Value, TranslatorCore.EditorWorld()));
 
             // 🔴 **Said while it is being typed, not after the click.** A placeholder dropped or
             // duplicated cannot be saved — so the button goes grey the moment it happens and the
@@ -1400,7 +1600,9 @@ namespace UnityGameTranslator.Core.UI.Panels
             // nobody edited has nothing to save or put back, broken or not.
             string problem = EditChecks.Problem(row.Key, field);
 
-            if (row.SaveBtn != null) row.SaveBtn.Enabled = changed && problem == null;
+            RefreshLinks(row);
+
+            if (row.SaveBtn != null) row.SaveBtn.Enabled = changed && problem == null && !row.Asked.HasValue;
 
             // ⚠ Revert stays live on ANY change, broken text included: undoing is exactly what
             // somebody wants when they have just broken something, and greying it here would leave

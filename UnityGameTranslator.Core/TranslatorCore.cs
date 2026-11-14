@@ -4384,7 +4384,20 @@ namespace UnityGameTranslator.Core
         /// </returns>
         public static string SetTranslationFromEditor(string key, string newValue, string tag = "H")
         {
-            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(newValue)) return null;
+            var saved = SaveFromEditor(key, newValue, tag, null, null);
+            // (a screen with no row to ask in — the Failures tab — keeps the refusal it always had)
+            return saved.Question.HasValue ? "Not saved. This text has a linked term. Editing linked terms is not available yet." : saved.NotSaved;
+        }
+
+        /// <summary>
+        /// The same door for a row that CAN ask: a correction of a sentence whose linked words changed comes back as a question
+        /// (<see cref="EditorSave.Question"/>) with the edit to keep (<see cref="EditorSave.Edit"/>), the line untouched. The row asks it, then calls
+        /// again with the edit it kept and the answer (<paramref name="kept"/>, <paramref name="answer"/>) — the words typed and every answer
+        /// already given stay in that edit, so two questions in a row are two answers.
+        /// </summary>
+        public static EditorSave SaveFromEditor(string key, string newValue, string tag, LineEdit? kept, EditAnswer? answer)
+        {
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(newValue)) return EditorSave.Done;
             if (string.IsNullOrEmpty(tag)) tag = "H";
 
             // A line written by hand is settled, wherever it was written from — the inspector,
@@ -4400,7 +4413,7 @@ namespace UnityGameTranslator.Core
             if (TextShaping.RtlText.ContainsPresentationForms(key))
             {
                 LogWarning($"[Editor] REFUSED to save: the key is in presentation forms (display output, not a source text): '{(key.Length > 40 ? key.Substring(0, 40) + "…" : key)}'");
-                return "Not saved. The original text is display output, not a source text.";
+                return EditorSave.Not("Not saved. The original text is display output, not a source text.");
             }
             // Same door, VALUE side: shaped text in a value writes presentation forms into the
             // shared file (D8) — it is almost always the RTL clipboard trap (a paste carrying the
@@ -4409,7 +4422,7 @@ namespace UnityGameTranslator.Core
             if (TextShaping.RtlText.ContainsPresentationForms(newValue))
             {
                 LogWarning("[Editor] REFUSED to save: the value is display-shaped text — paste the logical form (see the RTL clipboard trap).");
-                return "Not saved. This text is display-shaped. Paste the logical text instead.";
+                return EditorSave.Not("Not saved. This text is display-shaped. Paste the logical text instead.");
             }
 
             // 🔴 The editors only ever show the GAME's lines — the in-game inspector skips our own
@@ -4420,7 +4433,7 @@ namespace UnityGameTranslator.Core
             {
                 LogWarning($"[Editor] REFUSED to save: '{(key.Length > 40 ? key.Substring(0, 40) + "…" : key)}' "
                            + $"belongs to the mod's interface ({ModUi.FileName}), not to this game's translation.");
-                return "Not saved. This text belongs to the mod's interface, not to the game.";
+                return EditorSave.Not("Not saved. This text belongs to the mod's interface, not to the game.");
             }
 
             // 🔴 The line is rebuilt by the writer (Engine/LineWriter.Correct), never edited in place: a sentence that holds links
@@ -4431,14 +4444,20 @@ namespace UnityGameTranslator.Core
             lock (lockObj)
             {
                 TranslationCache.TryGetValue(key, out var existing);
-                var writing = LineWriter.Correct(key, existing, newValue, WriterWorld());
+                LineWriting writing;
+                if (kept.HasValue)
+                {
+                    var edit = kept.Value;
+                    if (answer.HasValue) edit = LineWriter.Answer(edit, answer.Value, WriterWorld());
+                    writing = LineWriter.Finish(edit, WriterWorld());
+                }
+                else writing = LineWriter.Correct(key, existing, newValue, WriterWorld());
+                if (writing.Question.HasValue) return EditorSave.Asking(writing.Question.Value, writing.Edit.Value);
                 if (writing.Refused != null)
                 {
                     if (DiagnosticOnce.First("Editor.refused", key + "\u0001" + writing.Refused))
                         LogWarning($"[Editor] REFUSED to save: {writing.RefusedWords}");
-                    return writing.Refused == LineWriter.NeedsAnswer
-                        ? "Not saved. This text has a linked term. Editing linked terms is not available yet."
-                        : "Not saved. The translation file does not accept this text.";
+                    return EditorSave.Not("Not saved. The translation file does not accept this text.");
                 }
 
                 // The writing lands where the in-place edit used to (LineWriter.Apply, replayed by the checks on a format 1 file).
@@ -4457,7 +4476,43 @@ namespace UnityGameTranslator.Core
 
             RecalculateLocalChanges();
             SaveCache();
-            return null;
+            return EditorSave.Done;
+        }
+
+        // ── What an editor row knows of links (Engine/EditorEdit) ────────────────────────────────
+
+        /// <summary>The sentence cites a term: its row has a preview, passages and acts on them. A line of a file of the format 1 never does.</summary>
+        internal static bool EditorHasLinks(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            lock (lockObj) return TranslationCache.TryGetValue(key, out var line) && line?.Fields?.Links != null && line.Fields.Links.Count > 0;
+        }
+
+        /// <summary>The conversation of a sentence, opened on the file as it stands now.</summary>
+        internal static LineEdit OpenEditorLine(string key)
+        {
+            lock (lockObj)
+            {
+                TranslationCache.TryGetValue(key, out var line);
+                return LineWriter.Open(key, line, WriterWorld());
+            }
+        }
+
+        internal static LineWorld EditorWorld() { lock (lockObj) return WriterWorld(); }
+
+        /// <summary>What the term zone shows of a term; <see cref="TermView.Exists"/> false when the key is no line.</summary>
+        internal static TermView EditorTerm(string key)
+        {
+            lock (lockObj)
+            {
+                var view = new TermView { Key = key, Forms = new KeyValuePair<string, string>[0] };
+                if (string.IsNullOrEmpty(key) || !TranslationCache.TryGetValue(key, out var line) || line == null) return view;
+                view.Exists = true;
+                view.Word = line.ShownOrValue;
+                if (line.Fields?.Forms != null) view.Forms = line.Fields.Forms;
+                view.UsedIn = Links.CitedBy(key).Count;
+                return view;
+            }
         }
 
         /// <summary>
@@ -4499,6 +4554,17 @@ namespace UnityGameTranslator.Core
         {
             if (string.IsNullOrEmpty(key)) return null;
             return TranslationCache.TryGetValue(key, out var entry) ? entry.Value : null;
+        }
+
+        /// <summary>
+        /// What a line SHOWS — the words of a sentence that cites a term as the links read, never a marker. What an editor puts in its
+        /// field and compares the field with: the same string as <see cref="GetTranslationValue"/> for a line with no link (every line of a
+        /// file of the format 1).
+        /// </summary>
+        public static string GetTranslationShown(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            return TranslationCache.TryGetValue(key, out var entry) ? entry.ShownOrValue : null;
         }
 
         #endregion

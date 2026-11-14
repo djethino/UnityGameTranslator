@@ -116,7 +116,8 @@ namespace UnityGameTranslator.Core.UI.Panels
 
         // Failures — the lines the AI gave up on this session, settled one by one
         private ScrollList _failuresList, _attemptList;
-        private Host _failureEditor, _failExcludeRow;
+        private Host _failureEditor, _failExcludeRow, _failTermHost;
+        private Components.TermZone _failTermZone;
         // Held texts (TextRouter.Heads): the elements that show the start of a longer line.
         private Host _heldSection;
         private ScrollList _heldList;
@@ -242,7 +243,13 @@ namespace UnityGameTranslator.Core.UI.Panels
             _failuresList = _screen.List("FailuresScroll");
             _sourceText = _screen.Field("SourceText");
             _attemptList = _screen.List("AttemptScroll");
-            _failureEditor = _screen.Host("FailureEditor");
+            // The editor and the zone for a term stand side by side in FailureSplit; the split is what is shown and hidden. The zone is
+            // built (hidden) so that the screen holds the same piece as the Inspector's; a term is opened into it from a sentence's passage,
+            // which this tab does not draw yet.
+            _failureEditor = _screen.Host("FailureSplit");
+            _failTermHost = _screen.Host("TermHost");
+            _failTermZone = new Components.TermZone();
+            _failTermZone.CreateUI(_failTermHost, () => _failTermZone.Hide(_failTermHost));
             _failExcludeRow = _screen.Host("FailExcludeRow");
             _failElementLabel = _screen.Label("FailElement");
             _attemptIndexLabel = _screen.Label("AttemptIndex");

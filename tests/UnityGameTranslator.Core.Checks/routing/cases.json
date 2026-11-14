@@ -1257,6 +1257,24 @@
         { "f": 60, "t": 1.50, "tick": true }
       ],
       "queued": [ "Open the <i>door</i>" ]
+    },
+    {
+      "id": "reveal/a-page-typed-frame-by-frame-keeps-no-cut-of-the-frames-it-left",
+      "why": "the display rung keeps the cut of each text it is asked about. A reveal asks it about every frame, and none of them is asked twice: kept, a page of N frames would hold N cuts of growing length. The router says the reveal moved past a frame, and its cut goes — a handful remain, whatever the number of frames",
+      "file": { "Stop": "Halte" },
+      "steps": [
+        { "f": 1, "t": 0.00, "write": "The" },
+        { "f": 2, "t": 0.04, "write": "The old" },
+        { "f": 3, "t": 0.08, "write": "The old gate" },
+        { "f": 4, "t": 0.12, "write": "The old gate creaks" },
+        { "f": 5, "t": 0.16, "write": "The old gate creaks open" },
+        { "f": 6, "t": 0.20, "write": "The old gate creaks open slowly" },
+        { "f": 7, "t": 0.24, "write": "The old gate creaks open slowly now" },
+        { "f": 8, "t": 0.28, "write": "The old gate creaks open slowly now and" },
+        { "f": 9, "t": 0.32, "write": "The old gate creaks open slowly now and then" }
+      ],
+      "keptCuts": 3,
+      "queued": []
     }
   ]
 }

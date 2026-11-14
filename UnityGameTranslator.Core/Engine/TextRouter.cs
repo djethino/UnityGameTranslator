@@ -330,6 +330,8 @@ namespace UnityGameTranslator.Core
             _assembledSources.Clear();
             _layoutResults.Clear();
             _spreadLines.Clear();
+            // The cuts the display rung kept of the texts of this scene: keyed by text like the tables above.
+            _host.GameDisplay?.ForgetKeptCuts();
         }
 
         /// <summary>

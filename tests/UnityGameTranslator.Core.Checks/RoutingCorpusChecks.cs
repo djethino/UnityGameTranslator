@@ -187,6 +187,10 @@ namespace UnityGameTranslator.Core.Checks
                 }
             }
 
+            // `keptCuts`: at most this many cuts of texts are still kept when the steps end (DisplayMatch's memory of Composed).
+            if (c["keptCuts"] != null && host.GameDisplay.CutsKept > (int)c["keptCuts"])
+                return $"{host.GameDisplay.CutsKept} cuts kept, expected at most {(int)c["keptCuts"]}";
+
             if (c["queued"] is JArray queued)
             {
                 var expected = queued.Select(q => (string)q).ToList();

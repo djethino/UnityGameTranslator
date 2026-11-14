@@ -84,6 +84,34 @@ namespace UnityGameTranslator.Core
 
         private void ForgetCuts() { _composedMemo.Clear(); _lineMemo.Clear(); }
 
+        /// <summary>How many cuts are kept (texts and lines), for the replay's report on a long session.</summary>
+        internal int CutsKept { get { lock (_gate) { return _composedMemo.Count + _lineMemo.Count; } } }
+
+        /// <summary>
+        /// Forget every kept cut. Said when the texts of a moment are over — a scene change, as every other table of the router
+        /// keyed by text goes (TextRouter.Clear). The file changing says it by itself.
+        /// </summary>
+        internal void ForgetKeptCuts() { lock (_gate) { ForgetCuts(); } }
+
+        /// <summary>
+        /// A text the reveal of a component has moved past: the next frame is longer, and this one will not be asked again.
+        /// Kept, each frame of a page typed letter by letter would stay for good — a table that grows with the square of the
+        /// page. Its cut goes, and the cut of its LAST line (the only one the next frame changes; the finished lines stay,
+        /// the same as before). Said by the router, which is the one that sees the reveal move on.
+        /// </summary>
+        internal void ForgetCut(string normalizedText)
+        {
+            if (string.IsNullOrEmpty(normalizedText)) return;
+            string bare = WithoutControls(normalizedText, out _);
+            lock (_gate)
+            {
+                _composedMemo.Remove(bare);
+                string last = bare.Substring(bare.LastIndexOf((char)10) + 1);
+                _lineMemo.Remove("0" + last);
+                _lineMemo.Remove("1" + last);
+            }
+        }
+
         private void EnterComposed(string key)
         {
             ForgetCuts();

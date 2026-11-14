@@ -141,6 +141,11 @@ namespace UnityGameTranslator.Core
             if (grew && resumedFrom != null) ProveHead(compId, resumedFrom);
             state.HeldAsHead = null;
 
+            // The reveal moved past the text it held: that frame will not be asked again, and its kept cut goes with it
+            // (DisplayMatch.ForgetCut: a table that kept every frame would grow with the square of a page).
+            if (grew && state.TypewritingText != null && state.TypewritingText != text)
+                _host.GameDisplay?.ForgetCut(NormalizeForCacheLookup(state.TypewritingText));
+
             state.Mode = TextMode.Typewriter;
             state.TypewritingGrew = grew;
             state.TypewritingText = text;

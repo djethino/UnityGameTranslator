@@ -40,6 +40,7 @@ namespace UnityGameTranslator.Core.Checks
             }
 
             int writes = 0, diffs = 0, shown = 0, heldDiffs = 0;
+            var cutsAt = new List<string>();
             // For each line sent for translation, the write that sent it and what the component
             // held just before — what to read when a word goes out alone.
             var causes = new Dictionary<string, string>();
@@ -127,6 +128,7 @@ namespace UnityGameTranslator.Core.Checks
                     case "write":
                     {
                         writes++;
+                        if (writes % 5000 == 0) cutsAt.Add($"{writes}: {host.GameDisplay.CutsKept}");
                         var box = BoxOf((long)o["c"]);
                         string recorded = (string)o["out"];
                         // What the component really held, when the trace says (recorded since
@@ -191,6 +193,14 @@ namespace UnityGameTranslator.Core.Checks
             Console.WriteLine($"{host.LayoutPasses.Count} layout pass(es) recognised");
             foreach (string whole in host.LayoutPasses.GetRange(0, Math.Min(5, host.LayoutPasses.Count)))
                 Console.WriteLine($"  laid out: [{Clip(whole)}]");
+            {
+                // What the kept cuts of Composed hold at the end of the session, and what that costs once forgotten.
+                int kept = host.GameDisplay.CutsKept;
+                long held = GC.GetTotalMemory(true);
+                host.GameDisplay.ForgetKeptCuts();
+                long freed = held - GC.GetTotalMemory(true);
+                Console.WriteLine($"kept cuts: {kept} at the end, {freed / 1024} KB retained; growth by writes: {string.Join(", ", cutsAt)}");
+            }
             Console.WriteLine($"{writes} writes replayed, {shown} presented forms, {diffs} answered differently, {heldDiffs} held a text the replay did not expect");
             return diffs == 0 ? 0 : 1;
         }

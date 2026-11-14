@@ -709,37 +709,52 @@ namespace UnityGameTranslator.Core.Checks
             check(Made(true).ByToken("Zed gave Maren a gift.") == null, "the ladder's rung does not keep: with a translation, the line goes to it", "kept is null there, as for a number hole");
         }
 
-        // What keeping a name in an OPEN hole costs (the bench switch ON): 50 000 words and 5 000 templates `[!T*0] anchorN [!T*1]` (an open hole at both
-        // ends: the shape that tries the most spans), then texts of 200, 2 000 and 20 000 characters, the same text asked once, through Keeping.
+        // What an OPEN hole costs (the bench switch off, then ON): 50 000 words and 5 000 templates `[!T*0] anchorN [!T*1]` (an open hole at
+        // both ends: the shape that tries the most spans), then texts of 200, 2 000 and 20 000 characters that hold the anchors over and over,
+        // the same text asked once, through Keeping. Two files: one where words of the text are unknown to it, and one where the anchors are
+        // words of the file too, so that every hole of every template is a text the file can translate to the last character.
         private static void WhatAnOpenHoleCosts(Action<bool, string, string> check)
         {
-            var store = new Dictionary<string, TranslationEntry>();
-            for (int i = 0; i < 50000; i++) store["w" + i] = Line("t" + i);
-            for (int i = 0; i < 5000; i++) store["[!T*0] anchor" + i + " [!T*1]"] = Line("[!T*0] a" + i + " [!T*1]");
             var report = new System.Text.StringBuilder();
             double worstOn = 0, worstOff = 0;
-            foreach (bool on in new[] { false, true })
+            long worstUnknownKb = 0, worstKnownKb = 0;
+            foreach (bool anchorsKnown in new[] { false, true })
             {
-                var display = new DisplayMatch(store);
-                display.OpenHolesKeep = on;
-                display.Rebuild();
-                var random = new Random(31);
-                foreach (int chars in new[] { 200, 2000, 20000 })
+                var store = new Dictionary<string, TranslationEntry>();
+                for (int i = 0; i < 50000; i++) store["w" + i] = Line("t" + i);
+                for (int i = 0; i < 5000; i++) store["[!T*0] anchor" + i + " [!T*1]"] = Line("[!T*0] a" + i + " [!T*1]");
+                if (anchorsKnown) for (int i = 0; i < 20; i++) store["anchor" + i] = Line("ancre" + i);
+                foreach (bool on in new[] { false, true })
                 {
-                    var sb = new System.Text.StringBuilder();
-                    while (sb.Length < chars) sb.Append(random.Next(2) == 0 ? "zq" + random.Next(100000) : "w" + random.Next(50000)).Append(" anchor").Append(random.Next(20)).Append(' ');
-                    string text = sb.ToString();
-                    GC.Collect();
-                    long a0 = GC.GetAllocatedBytesForCurrentThread();
-                    var watch = System.Diagnostics.Stopwatch.StartNew();
-                    display.Keeping(text, out _);
-                    double ms = watch.Elapsed.TotalMilliseconds;
-                    long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
-                    if (on) worstOn = Math.Max(worstOn, ms); else worstOff = Math.Max(worstOff, ms);
-                    report.Append($"[{(on ? "ON" : "off")} {text.Length} chars] {ms:F1} ms {kb} KB; ");
+                    var display = new DisplayMatch(store);
+                    display.OpenHolesKeep = on;
+                    display.Rebuild();
+                    var random = new Random(31);
+                    // a text asked once before, so that the first call's compiling is not counted as the cost of the cut
+                    display.Keeping(string.Join(" ", Enumerable.Range(0, 300).Select(q => (q % 2 == 0 && !anchorsKnown ? "zq" : "w") + q + " anchor" + (q % 20))), out _);
+                    foreach (int chars in new[] { 200, 2000, 20000 })
+                    {
+                        var sb = new System.Text.StringBuilder();
+                        while (sb.Length < chars)
+                            sb.Append(!anchorsKnown && random.Next(2) == 0 ? "zq" + random.Next(100000) : "w" + random.Next(50000)).Append(" anchor").Append(random.Next(20)).Append(' ');
+                        string text = sb.ToString();
+                        GC.Collect();
+                        long a0 = GC.GetAllocatedBytesForCurrentThread();
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        display.Keeping(text, out _);
+                        double ms = watch.Elapsed.TotalMilliseconds;
+                        long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                        if (on) worstOn = Math.Max(worstOn, ms); else worstOff = Math.Max(worstOff, ms);
+                        if (anchorsKnown) worstKnownKb = Math.Max(worstKnownKb, kb); else worstUnknownKb = Math.Max(worstUnknownKb, kb);
+                        report.Append($"[{(anchorsKnown ? "known" : "unknown")} {(on ? "ON" : "off")} {text.Length} chars] {ms:F0} ms {kb / 1024} MB; ");
+                    }
                 }
             }
-            check(true, $"MEASURED keeping a name in an open hole, switch off then on (worst {worstOff:F0} ms off, {worstOn:F0} ms on): " + report, "templates with an open hole at both ends, the shape that tries the most spans");
+            check(true, $"MEASURED an open hole, switch off then on (worst {worstOff:F0} ms off, {worstOn:F0} ms on): " + report, "templates with an open hole at both ends, the shape that tries the most spans");
+            // Bytes, not milliseconds: the same on every machine. Before: 506 MB and 610 MB at 20 000 characters, the text with words the
+            // file lacks; the ceilings are what the cut costs now, held where they are.
+            check(worstUnknownKb < 320 * 1024, $"a text of 20 000 characters with words the file lacks allocates under 320 MB through an open hole (worst {worstUnknownKb / 1024} MB)", "every span a template may take asks its holes, and a hole that is a text is cut itself");
+            check(worstKnownKb < 64 * 1024, $"a text of 20 000 characters of words the file knows allocates under 64 MB through an open hole (worst {worstKnownKb / 1024} MB)", "a span whose first or last hole cannot be a text of the file is not tried");
         }
 
         // What the composition costs once a TEMPLATE is a piece of a line (a key with holes, tried on every span of a line from an edge to an

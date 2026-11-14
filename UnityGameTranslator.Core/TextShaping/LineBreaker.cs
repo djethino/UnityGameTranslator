@@ -121,7 +121,17 @@ namespace UnityGameTranslator.Core.TextShaping
             public int SkipSpacesBack(int i) { while (i >= 0 && Eff[i] == C.SP) i = Prev(i); return i; }
         }
 
-        private static bool Is(int c, params int[] set) { foreach (int s in set) if (c == s) return true; return false; }
+        // No `params`: a call with it makes an array each time, and every position of every text asked a dozen times (7.6 KB for a text
+        // of ten characters, and a composition asks one per hole it judges). The longer sets are tables, made once.
+        private static bool Is(int c, int a) => c == a;
+        private static bool Is(int c, int a, int b) => c == a || c == b;
+        private static bool Is(int c, int a, int b, int d) => c == a || c == b || c == d;
+        private static bool Is(int c, int a, int b, int d, int e) => c == a || c == b || c == d || c == e;
+        private static bool Is(int c, int a, int b, int d, int e, int f) => c == a || c == b || c == d || c == e || c == f;
+        private static bool In(int c, int[] set) { foreach (int s in set) if (c == s) return true; return false; }
+        private static readonly int[] BeforeInitialQuote = { C.BK, C.CR, C.LF, C.NL, C.OP, C.QU, C.GL, C.SP, C.ZW };
+        private static readonly int[] AfterFinalQuote = { C.SP, C.GL, C.WJ, C.CL, C.QU, C.CP, C.EX, C.IS, C.SY, C.BK, C.CR, C.LF, C.NL, C.ZW };
+        private static readonly int[] BeforeHyphenWord = { C.BK, C.CR, C.LF, C.NL, C.SP, C.ZW, C.CB, C.GL };
 
         private static Break At(Context x, int[] raw, int p)
         {
@@ -157,14 +167,13 @@ namespace UnityGameTranslator.Core.TextShaping
             if (x.Class(s) == C.QU && x.Gc(s) == UnicodeCategory.InitialQuotePunctuation)
             {
                 int before = x.Prev(s);
-                if (before < 0 || Is(x.Class(before), C.BK, C.CR, C.LF, C.NL, C.OP, C.QU, C.GL, C.SP, C.ZW)) return Break.None;
+                if (before < 0 || In(x.Class(before), BeforeInitialQuote)) return Break.None;
             }
             // LB15b
             if (r == C.QU && x.Gc(R) == UnicodeCategory.FinalQuotePunctuation)
             {
                 int after = x.Next(R);
-                if (after >= x.N || Is(x.Class(after), C.SP, C.GL, C.WJ, C.CL, C.QU, C.CP, C.EX, C.IS, C.SY,
-                                       C.BK, C.CR, C.LF, C.NL, C.ZW)) return Break.None;
+                if (after >= x.N || In(x.Class(after), AfterFinalQuote)) return Break.None;
             }
             // LB15c, LB15d
             if (l == C.SP && r == C.IS && x.Class(x.Next(R)) == C.NU) return Break.Allowed;
@@ -188,7 +197,7 @@ namespace UnityGameTranslator.Core.TextShaping
             if (Is(l, C.HY, C.HH) && Is(r, C.AL, C.HL))
             {
                 int before = x.Prev(L);
-                if (before < 0 || Is(x.Class(before), C.BK, C.CR, C.LF, C.NL, C.SP, C.ZW, C.CB, C.GL)) return Break.None;
+                if (before < 0 || In(x.Class(before), BeforeHyphenWord)) return Break.None;
             }
             // LB21
             if (Is(r, C.BA, C.HH, C.HY, C.NS)) return Break.None;

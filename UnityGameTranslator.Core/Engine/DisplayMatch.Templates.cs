@@ -52,6 +52,8 @@ namespace UnityGameTranslator.Core
             public bool OpensOnHole, ClosesOnHole;
             /// <summary>The first and last character of the key's fixed text as the composition reads it (tags one glue character): a span of a line is tried only where they stand.</summary>
             public char FirstFlat, LastFlat;
+            /// <summary>The exact text, no tag in it, that follows the key's first hole; null when it is anything else.</summary>
+            public string AfterFirstHole;
             /// <summary>Which of two templates a line matches is the more specific: more fixed text.</summary>
             public int Specificity => FixedLength * 2;
             /// <summary>Whether a text with this many line breaks can fill the template whole (a final break may stand outside: `$` matches before it).</summary>
@@ -308,6 +310,7 @@ namespace UnityGameTranslator.Core
             t.OpensOnGlue = !t.OpensOnHole && flatHead.Length > 0 && !IsContent(flatHead, 0);
             t.ClosesOnGlue = !t.ClosesOnHole && flatTail.Length > 0 && !IsContent(flatTail, flatTail.Length - 1);
             t.FirstFlat = flatHead.Length > 0 ? flatHead[0] : '\0'; t.LastFlat = flatTail.Length > 0 ? flatTail[flatTail.Length - 1] : '\0';
+            t.AfterFirstHole = literals.Count > 1 && literals[1].Count == 1 ? literals[1][0].Text : null;
             t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
             t.Pattern = new TemplatePattern(literals, kinds); t.Breaks = breaks; t.MoreLines = moreLines || tags.Count > 0;
             return true;
@@ -425,6 +428,16 @@ namespace UnityGameTranslator.Core
         /// </summary>
         private string TemplateOnSpan(Template t, string span, bool keepWords, out List<string> kept)
         {
+            kept = null;
+            // A key of two text holes around ONE text (`[!T*0] and [!T*1]`): the match is known without the pattern — the first hole
+            // takes the shortest run that lets the text follow it, the last takes the rest. When either cannot be one a hole holds,
+            // the span is not the template's (the value alone says it; most spans of a long line fail so)
+            if (t.AfterFirstHole != null && t.OpensOnHole && t.ClosesOnHole && t.Order.Count == 2 && t.Order[0][2] == 'T' && t.Order[1][2] == 'T' && t.Tags.Count == 0)
+            {
+                int at = span.IndexOf(t.AfterFirstHole, 1, StringComparison.Ordinal);
+                if (at < 0 || at + t.AfterFirstHole.Length >= span.Length) return null;
+                if (!OpenHoleMayHold(span.Substring(0, at), keepWords) || !OpenHoleMayHold(span.Substring(at + t.AfterFirstHole.Length), keepWords)) return null;
+            }
             kept = keepWords ? new List<string>() : null;
             var outer = _composedSlots;
             _composedSlots = keepWords ? new Dictionary<string, string>(StringComparer.Ordinal) : NoComposedSlots;
@@ -555,6 +568,14 @@ namespace UnityGameTranslator.Core
             }
             return true;
         }
+
+        /// <summary>
+        /// Whether an open hole could hold this value at all, judged on the value alone (where the hole stands in the text is judged
+        /// after, by <see cref="Cuts"/>): the necessary part of what SlotsHold asks of an open hole, said where the composition
+        /// needs it before it tries the spans that would each ask it again.
+        /// </summary>
+        private bool OpenHoleMayHold(string hole, bool keeping)
+            => IsVariableSlot(Inside(hole) ?? hole) || TextOf(hole) != null || (keeping && OpenHolesKeep && IsOneWord(Inside(hole) ?? hole));
 
         /// <summary>A run of content with a letter and no glue in it: one word as the composition cuts them.</summary>
         private static bool IsOneWord(string s)

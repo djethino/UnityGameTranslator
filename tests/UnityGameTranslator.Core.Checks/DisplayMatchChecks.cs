@@ -193,7 +193,9 @@ namespace UnityGameTranslator.Core.Checks
             // in the same process — never a number of milliseconds of one machine. Written 2026-11-14 on the lead's ruling
             // (analyse/smart-suivi-mod.md « Chargement »): the aim is half of what reading the file costs, in time and in what
             // they allocate. Allocation is steady (about a quarter); the time is not — measured at 0.47 to 0.53 of the read on
-            // the same code, so the time is held at three quarters, where a real regression shows and noise does not.
+            // the same code on this machine, which is noise, so the time is held at three quarters. ⚠ **It is the ALLOCATION ceiling
+            // (half of the read's) that holds the rule**: a time ceiling relaxed at every brush holds nothing, so this one does not
+            // move again without the lead (2026-11-14).
             var json = new JObject();
             TranslationFileEntries.WriteInto(json, store);
             string fileText = json.ToString(Newtonsoft.Json.Formatting.None);

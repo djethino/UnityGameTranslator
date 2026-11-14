@@ -311,7 +311,29 @@ namespace UnityGameTranslator.Core
 
         /// <param name="asLine">The text is a line of a larger one (ComposeByLines): a line that is one entry whole is a
         /// piece of it, not a text the ladder answers.</param>
+        // BENCH SWITCH, null in the game (analyse/smart-suivi-mod.md, "Les morceaux d'une ligne composée"): which lines may be ONE
+        // PIECE AMONG OTHERS. A line that is alone in its text (dressed in tags, glue around it) is always answered; beside another
+        // piece or a word kept as shown it is a piece only when the rule says so. Nothing in the Core sets it.
+        internal Func<string, TranslationEntry, bool> AloneRule;
+        private Func<string, bool> _pieceFilter;   // the restricted pass of Compose: only the pieces the rule allows
+        private readonly List<string> _usedPieces = new List<string>();
+
+        private bool PieceAllowed(string key) => _store.TryGetValue(key, out var entry) && AloneRule(key, entry);
+
         private string Compose(string normalizedText, bool unknownWords, out int pieceCount, out List<string> kept, bool asLine = false)
+        {
+            if (AloneRule == null) return ComposeCore(normalizedText, unknownWords, out pieceCount, out kept, asLine);
+            _pieceFilter = null; _usedPieces.Clear();
+            string whole = ComposeCore(normalizedText, unknownWords, out pieceCount, out kept, asLine);
+            // a text of several lines is decided line by line, each by its own call
+            if (whole == null || (normalizedText.IndexOf((char)10) >= 0 && !APieceMayCrossALine(normalizedText))) return whole;
+            if (pieceCount + kept.Count <= 1 || _usedPieces.TrueForAll(PieceAllowed)) return whole;
+            _pieceFilter = PieceAllowed;
+            try { return ComposeCore(normalizedText, unknownWords, out pieceCount, out kept, asLine); }
+            finally { _pieceFilter = null; }
+        }
+
+        private string ComposeCore(string normalizedText, bool unknownWords, out int pieceCount, out List<string> kept, bool asLine = false)
         {
             pieceCount = 0;
             kept = new List<string>();
@@ -535,7 +557,7 @@ namespace UnityGameTranslator.Core
                 {
                     if (i + len > n) break;
                     if (!edge[i + len] || best[i] + 1 >= best[i + len]) continue;
-                    if (_pieces[len].TryGetValue(flat.Substring(i, len), out var key))
+                    if (_pieces[len].TryGetValue(flat.Substring(i, len), out var key) && (_pieceFilter == null || _pieceFilter(key)))
                     { best[i + len] = best[i] + 1; from[i + len] = i; piece[i + len] = key; unknown[i + len] = false; filledAt[i + len] = null; }
                 }
                 // A template from here to an edge of the SAME line, its holes holding what the token rung lets them (a word it
@@ -633,6 +655,7 @@ namespace UnityGameTranslator.Core
             foreach (var (start, end, key, filled) in spans)
             {
                 if (key == null && filled == null) { glue = (glue ?? "") + normalizedText.Substring(map[start], map[end] - map[start]); continue; }
+                if (AloneRule != null && key != null) _usedPieces.Add(key);
                 pieceCount++;
                 Join(true);
                 afterPiece = true;

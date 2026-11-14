@@ -292,6 +292,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("A file of the format 2 goes through the mod and comes out the same", Format2FileChecks.Run);
             Section("What a file of the format 2 says: lists, templates, terms, forms", FormatTwoIndexChecks.Run);
             Section("Chips and pills dealt into rows by what they measure", RowPackingChecks.Run);
+            Section("A sentence in clear, its terms in colour, the game's markup out", PassagePreviewChecks.Run);
             Section("A person's correction and a machine's retranslation keep a line's fields", LineWriterChecks.Run);
             Section("What a sentence that cites a term shows", LinkDisplayChecks.Run);
             Section("The first letter of a text, as a capital or a small letter", CaseFirstChecks.Run);

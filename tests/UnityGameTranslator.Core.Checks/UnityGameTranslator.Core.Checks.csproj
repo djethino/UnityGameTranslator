@@ -254,6 +254,7 @@
     <Compile Include="../../UnityGameTranslator.Core/Engine/AnchorAutomaton.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/FormatTwoIndex.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/RowPacking.cs" />
+    <Compile Include="../../UnityGameTranslator.Core/Engine/PassagePreview.cs" />
     <Compile Include="../../UnityGameTranslator.Core/TranslationMerger.cs" />
     <!--
       Same family, same reason: the fork's ancestor clean-up and the backups' image list were both

@@ -319,7 +319,7 @@ namespace UnityGameTranslator.Core
             if (isOwnUI || !_host.KeepsUnknownWords) return null;
             var store = _host.GameStore;
             string composed = TextGate.ComposeKeeping(text, store, _host.NormalizeNumbers, _host.Variables,
-                _host.GameDisplay, out var kept);
+                _host.GameDisplay, out var kept, word => IsOurs(word, false));
             if (composed == null) return null;
             if (_keptFor != store.Count) { _keptAnswers.Clear(); _keptFor = store.Count; }
             _keptAnswers[text] = composed;
@@ -332,6 +332,9 @@ namespace UnityGameTranslator.Core
         // that was kept) and with the scene (Clear).
         private readonly System.Collections.Generic.Dictionary<string, string> _keptAnswers = new System.Collections.Generic.Dictionary<string, string>(System.StringComparer.Ordinal);
         private int _keptFor = -1;
+
+        /// <summary>Whether a word is one of our translations read back (the replay's measure of the kept-line criterion asks).</summary>
+        internal bool IsOursWord(string word) => IsOurs(word, false);
 
         private string KeptAnswer(string text)
         {

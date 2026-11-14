@@ -21,6 +21,8 @@ namespace UnityGameTranslator.Core
             UnknownNotAboveKnown,
             /// <summary>No kept item holds a blank: a word, a name without spaces, a number; never a fragment of a phrase.</summary>
             NoBlankInAKeptItem,
+            /// <summary>As the first, but a kept item that is one of OUR translations (the game read it back and built it into its own text) is known content: it is not a word nobody knows.</summary>
+            UnknownNotAboveKnownOursKnown,
         }
 
         /// <summary>The criterion in force. Switching it is this line.</summary>
@@ -43,6 +45,7 @@ namespace UnityGameTranslator.Core
             switch (candidate)
             {
                 case Candidate.UnknownNotAboveKnown:
+                case Candidate.UnknownNotAboveKnownOursKnown:
                     int unknown = 0;
                     foreach (var item in kept) unknown += item.Content;
                     return unknown <= knownContent;
@@ -78,7 +81,7 @@ namespace UnityGameTranslator.Core
         /// (TextRouter.Unanswered): asked from the ladder it took our own output read back, and the fragments of a reveal, for
         /// unknown words.
         /// </summary>
-        public string Keeping(string normalizedText, out List<string> kept)
+        public string Keeping(string normalizedText, out List<string> kept, Func<string, bool> isOurs = null)
         {
             kept = new List<string>();
             if (string.IsNullOrEmpty(normalizedText)) return null;
@@ -94,13 +97,13 @@ namespace UnityGameTranslator.Core
                 int pieceCount = 1;
                 if (value == null) value = Compose(normalizedText, true, out pieceCount, out kept);
                 // a slot's text is not judged alone: the line it is a part of is
-                if (value == null || pieceCount == 0 || (_slotDepth == 0 && !Reads(_keptCriterion, normalizedText, kept))) { value = null; kept = new List<string>(); }
+                if (value == null || pieceCount == 0 || (_slotDepth == 0 && !Reads(_keptCriterion, normalizedText, kept, isOurs))) { value = null; kept = new List<string>(); }
                 _keepingMemo.Set(memoKey, (value, kept));
                 return value;
             }
         }
 
-        internal bool Reads(KeptWords.Candidate candidate, string normalizedText, List<string> kept)
+        internal bool Reads(KeptWords.Candidate candidate, string normalizedText, List<string> kept, Func<string, bool> isOurs = null)
         {
             if (kept.Count == 0) return true;
             string flat = Flatten(normalizedText);
@@ -117,6 +120,8 @@ namespace UnityGameTranslator.Core
                     if (IsContent(f, i)) item.Content++;
                     else if (f[i] == ' ' || f[i] == '\t' || f[i] == '\n' || UnicodeInfo.CategoryOf(f[i]) == UnicodeCategory.SpaceSeparator) item.HasBlank = true;
                 }
+                // our own translation read back is known content, not a word nobody knows
+                if (candidate == KeptWords.Candidate.UnknownNotAboveKnownOursKnown && isOurs != null && isOurs(word)) continue;
                 unknown += item.Content;
                 items.Add(item);
             }

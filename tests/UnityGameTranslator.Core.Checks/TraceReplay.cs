@@ -218,7 +218,7 @@ namespace UnityGameTranslator.Core.Checks
         {
             var display = host.GameDisplay;
             var lines = new JArray();
-            int a = 0, b = 0, all = 0, both = 0, onlyA = 0, onlyB = 0, neither = 0;
+            int a = 0, b = 0, cc = 0, all = 0, both = 0, onlyA = 0, onlyB = 0, neither = 0;
             var differing = new List<string>();
             foreach (string text in host.Sent.OrderBy(t => t, StringComparer.Ordinal))
             {
@@ -229,14 +229,16 @@ namespace UnityGameTranslator.Core.Checks
                 bool keepA = TextGate.ComposeKeeping(text, host.GameStore, host.NormalizeNumbers, null, display, out _) != null;
                 display.KeptCriterion = KeptWords.Candidate.NoBlankInAKeptItem;
                 bool keepB = TextGate.ComposeKeeping(text, host.GameStore, host.NormalizeNumbers, null, display, out _) != null;
-                all++; if (keepA) a++; if (keepB) b++;
+                display.KeptCriterion = KeptWords.Candidate.UnknownNotAboveKnownOursKnown;
+                bool keepC = TextGate.ComposeKeeping(text, host.GameStore, host.NormalizeNumbers, null, display, out _, host.Router.IsOursWord) != null;
+                all++; if (keepA) a++; if (keepB) b++; if (keepC) cc++;
                 if (keepA && keepB) both++; else if (keepA) onlyA++; else if (keepB) onlyB++; else neither++;
-                lines.Add(new JObject { ["text"] = text, ["shown"] = shown, ["kept"] = new JArray(kept), ["unknownNotAboveKnown"] = keepA, ["noBlankInAKeptItem"] = keepB });
+                lines.Add(new JObject { ["text"] = text, ["shown"] = shown, ["kept"] = new JArray(kept), ["unknownNotAboveKnown"] = keepA, ["noBlankInAKeptItem"] = keepB, ["oursKnown"] = keepC });
                 if (keepA != keepB) differing.Add($"  {(keepA ? "(a) keeps, (b) refuses" : "(b) keeps, (a) refuses")}: [{Clip(text)}] -> [{Clip(shown)}] kept: {string.Join(" | ", kept.Select(Clip))}");
             }
             display.KeptCriterion = KeptWords.Active;
             File.WriteAllText(keepOut, lines.ToString());
-            Console.WriteLine($"--keep: {all} line(s) keep a word; (a) unknown content <= known content keeps {a}, refuses {all - a}; (b) no blank in a kept item keeps {b}, refuses {all - b}; both keep {both}, only (a) {onlyA}, only (b) {onlyB}, neither {neither} -> {keepOut}");
+            Console.WriteLine($"--keep: {all} line(s) keep a word; (a) unknown content <= known content keeps {a}, refuses {all - a}; (b) no blank in a kept item keeps {b}, refuses {all - b}; (c) as (a) with our own words known keeps {cc}, refuses {all - cc}; both keep {both}, only (a) {onlyA}, only (b) {onlyB}, neither {neither} -> {keepOut}");
             foreach (string d in differing) Console.WriteLine(d);
         }
 

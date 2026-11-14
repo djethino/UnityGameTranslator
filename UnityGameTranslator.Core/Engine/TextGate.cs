@@ -348,7 +348,8 @@ namespace UnityGameTranslator.Core
             bool normalizeNumbers,
             IVariableSubstitution variables,
             DisplayMatch display,
-            out List<string> kept)
+            out List<string> kept,
+            Func<string, bool> isOurs = null)
         {
             kept = new List<string>();
             if (string.IsNullOrEmpty(text) || display == null) return null;
@@ -357,11 +358,11 @@ namespace UnityGameTranslator.Core
                 out List<KeyValuePair<int, string>> extractedVars, out IReadOnlyList<string> extractedNumbers);
             // the game's invisible characters beside its tags: out, and back on the answer (Lookup)
             string bare = DisplayMatch.WithoutControls(normalizedText, out var held);
-            string partly = DisplayMatch.WithControls(display.Keeping(bare, out kept), held);
+            string partly = DisplayMatch.WithControls(display.Keeping(bare, out kept, isOurs), held);
             // the same with the numbers as shown, a piece taking them as written: the one that keeps fewer words as shown wins
             if (extractedNumbers != null && extractedNumbers.Count > 0 && (partly == null || kept.Count > 0))
             {
-                string shown = DisplayMatch.WithControls(display.Keeping(RestoreNumbersFromPlaceholders(bare, extractedNumbers), out var keptShown), held);
+                string shown = DisplayMatch.WithControls(display.Keeping(RestoreNumbersFromPlaceholders(bare, extractedNumbers), out var keptShown, isOurs), held);
                 if (shown != null && (partly == null || keptShown.Count < kept.Count))
                 {
                     kept = keptShown;

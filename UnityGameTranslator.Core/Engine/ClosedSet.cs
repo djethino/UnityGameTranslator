@@ -18,10 +18,18 @@ namespace UnityGameTranslator.Core
     {
         private readonly List<string> _sorted = new List<string>();
         private int _longest;
+        private int _shortest = int.MaxValue;
+        private readonly HashSet<char> _first = new HashSet<char>();
+        private readonly HashSet<char> _last = new HashSet<char>();
 
         public int Count => _sorted.Count;
         /// <summary>The length of the longest entry: what a closed slot can hold at most (once, not repeated).</summary>
         public int Longest => _longest;
+        /// <summary>The length of the shortest entry (int.MaxValue when there is none); like <see cref="Longest"/>, not raised when an entry goes.</summary>
+        public int Shortest => _shortest;
+        /// <summary>Whether an entry begins (ends) with this character: what a text must show at its edges to be a run of entries (a superset when entries went).</summary>
+        public bool BeginsWith(char c) => _first.Contains(c);
+        public bool EndsWith(char c) => _last.Contains(c);
 
         public ClosedSet() { }
 
@@ -29,7 +37,7 @@ namespace UnityGameTranslator.Core
         {
             var distinct = new HashSet<string>(StringComparer.Ordinal);
             foreach (string entry in entries)
-                if (!string.IsNullOrEmpty(entry) && distinct.Add(entry)) { _sorted.Add(entry); if (entry.Length > _longest) _longest = entry.Length; }
+                if (!string.IsNullOrEmpty(entry) && distinct.Add(entry)) { _sorted.Add(entry); Measure(entry); }
             _sorted.Sort(StringComparer.Ordinal);
         }
 
@@ -43,8 +51,15 @@ namespace UnityGameTranslator.Core
             int at = _sorted.BinarySearch(entry, StringComparer.Ordinal);
             if (at >= 0) return false;
             _sorted.Insert(~at, entry);
-            if (entry.Length > _longest) _longest = entry.Length;
+            Measure(entry);
             return true;
+        }
+
+        private void Measure(string entry)
+        {
+            if (entry.Length > _longest) _longest = entry.Length;
+            if (entry.Length < _shortest) _shortest = entry.Length;
+            _first.Add(entry[0]); _last.Add(entry[entry.Length - 1]);
         }
 
         /// <summary>Takes an entry out; false when it was not there. The longest length is not lowered (a bound too wide asks a little more, never less).</summary>

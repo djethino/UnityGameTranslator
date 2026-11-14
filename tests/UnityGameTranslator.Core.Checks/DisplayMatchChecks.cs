@@ -31,6 +31,7 @@ namespace UnityGameTranslator.Core.Checks
             WhenAnOpenHoleKeepsAName(check);
             WhatAnOpenHoleCosts(check);
             ASlotThatIsAnEntryOfAList(check);
+            ASlotsAloneNeedNoText(check);
             WhatClosedSlotsCost(check);
             WhatTemplatesAsPiecesCost(check);
             WhatTheHoledRungCosts(check);
@@ -683,6 +684,40 @@ namespace UnityGameTranslator.Core.Checks
             check(Made(true).ByToken("Zed gave Maren a gift.") == null, "the ladder's rung does not keep: with a translation, the line goes to it", "kept is null there, as for a number hole");
         }
 
+        // Closed slots alone (`[!L*a][!L*b]`): no fixed text to find them by, so none of the anchors does — they answer a whole text that is a run
+        // of entries, and are looked for only in a text that could be one. Invented words (Han characters, whose entries touch).
+        private static void ASlotsAloneNeedNoText(Action<bool, string, string> check)
+        {
+            var file = new JObject
+            {
+                ["_engine_version"] = 2,
+                ["_uuid"] = "u-1",
+                ["_lists"] = new JObject
+                {
+                    ["lists"] = new JObject
+                    {
+                        ["things"] = new JObject { ["values"] = new JArray("剑", "斧"), ["join"] = " and " },
+                        ["marks"] = new JObject { ["values"] = new JArray("旧", "新") },
+                    },
+                },
+                ["剑"] = new JObject { ["v"] = "Sword", ["t"] = "A" },
+                ["斧"] = new JObject { ["v"] = "Axe", ["t"] = "A" },
+                ["旧"] = new JObject { ["v"] = "Old", ["t"] = "A" },
+                ["新"] = new JObject { ["v"] = "New", ["t"] = "A" },
+                ["[!L*things][!L*marks]"] = new JObject { ["v"] = "[!L*marks] [!L*things]", ["t"] = "A" },
+                ["[!L*marks*]"] = new JObject { ["v"] = "marks: [!L*marks*]", ["t"] = "A" },
+            };
+            var store = TranslationFileEntries.ReadAll(file).Entries;
+            var display = new DisplayMatch(store);
+            check(display.ByToken("剑旧") == null, "closed slots alone answer nothing while the display reads no list", "as a key with a closed slot always did");
+            display.UseFormatTwo(file["_lists"]);
+            check(display.TemplateCount == 2 && display.ByToken("剑旧") == "Old Sword" && display.ByToken("斧新") == "New Axe", "a key of closed slots alone answers a text that is one entry of each, filled in the translation's order", "no anchor: asked because the text could be entries");
+            check(display.ByToken("旧剑") == null && display.ByToken("剑") == null && display.ByToken("剑旧新") == null && display.ByToken("剑旧x") == null, "…and nothing that is not exactly that: the other order, one entry, a third, a stranger", "an entry of its list in each slot, nothing between, nothing after");
+            check(display.ByToken("旧新旧") == "marks: Old and New and Old" || display.ByToken("旧新旧") == "marks: OldNewOld", "a slot of entries glued takes a run of them, joined as its list joins them (none: glued)", "the list `marks` says no join");
+            check(display.ByToken("旧旧x") == null && display.ByToken("abc") == null, "a text with a stranger in it, or none of the entries, is not the template's", "the first and last characters rule most texts out before any search");
+            check(display.ByToken("斧") == null, "an entry alone is the exact rung's, not a template's: `斧` is no `[!L*things][!L*marks]`", "one entry cannot fill two slots");
+        }
+
         // A closed slot (`[!L*list]`) of a template: an ENTRY of a list the game holds, never free text — what the line shows in its place is
         // the form the template takes of that entry (its `use`, its own translation otherwise), the forms of a class when the slot agrees
         // with another, entries glued joined as their list says. Everything here is invented (no game's words).
@@ -771,6 +806,11 @@ namespace UnityGameTranslator.Core.Checks
                         file[key] = new JObject { ["v"] = string.Format(shape, "x" + a), ["t"] = "A" };
                         templates++;
                     }
+            // and the templates that are closed slots alone, no text to find them by: asked of every text that could be entries
+            int alone = 0;
+            foreach (string shape in new[] { "[!L*one][!L*two]", "[!L*two][!L*one]", "[!L*one][!L*one]", "[!L*two][!L*two]", "[!L*one*]", "[!L*two*]", "[!L*one][!L*two*]", "[!L*two*][!L*one]", "[!L*one*][!L*two*]", "[!L*one][!L*one][!L*one]" })
+                foreach (string suffix in new[] { "", "" })
+                    if (file[shape] == null) { file[shape] = new JObject { ["v"] = shape.Replace("one", "two"), ["t"] = "A" }; alone++; }
             var store = TranslationFileEntries.ReadAll(file).Entries;
             var display = new DisplayMatch(store);
             display.UseFormatTwo(file["_lists"]);
@@ -788,13 +828,16 @@ namespace UnityGameTranslator.Core.Checks
                     for (int k = random.Next(1, 5); k > 0; k--) sb.Append(random.Next(2) == 0 ? one[random.Next(400)] : two[random.Next(435)]);
                 }
                 string text = sb.ToString();
-                foreach (string way in new[] { "ByToken", "Composed", "Keeping" })
+                // the same length of entries and nothing else: every anchorless template may hold it
+                var bare = new System.Text.StringBuilder();
+                while (bare.Length < chars) bare.Append(one[random.Next(400)]);   // one list's entries only: `[!L*one*]` holds all of it, every other shape fails late
+                foreach (string way in new[] { "ByToken", "Composed", "Keeping", "bare ByToken", "bare Keeping" })
                 {
-                    string asked = text + Han(1500 + (way == "ByToken" ? 0 : way == "Composed" ? 1 : 2));
+                    string asked = (way.StartsWith("bare") ? bare.ToString() : text) + Han(1500 + way.Length);
                     GC.Collect();
                     long a0 = GC.GetAllocatedBytesForCurrentThread();
                     var watch = System.Diagnostics.Stopwatch.StartNew();
-                    if (way == "ByToken") display.ByToken(asked);
+                    if (way.EndsWith("ByToken")) display.ByToken(asked);
                     else if (way == "Composed") display.Composed(asked, out _);
                     else display.Keeping(asked, out _);
                     double ms = watch.Elapsed.TotalMilliseconds;
@@ -803,7 +846,7 @@ namespace UnityGameTranslator.Core.Checks
                     report.Append($"[{way} {text.Length}] {ms:F0} ms {kb / 1024} MB; ");
                 }
             }
-            check(true, $"MEASURED closed slots, worst case ({templates} templates, {display.FormatTwo.Templates.Count} closed): " + report, "entries of one and two characters stand almost anywhere in the text, and the anchors stand over and over");
+            check(true, $"MEASURED closed slots, worst case ({templates} templates with a text, {alone} without, {display.FormatTwo.Templates.Count} closed): " + report, "entries of one and two characters stand almost anywhere in the text, and the anchors stand over and over");
             check(worstKb < 1000 * 1024, $"a text of 20 000 characters of entries allocates under {1000} MB through the rung, the composition and the keeping one (worst {worstKb / 1024} MB)", "it was 66 GB and 43 s before a closed slot was bounded by its longest entry and glued entries were left out of the pieces");
         }
 

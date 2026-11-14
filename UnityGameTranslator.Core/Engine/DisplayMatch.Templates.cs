@@ -56,6 +56,10 @@ namespace UnityGameTranslator.Core
             public string AfterFirstHole;
             /// <summary>One of its closed slots takes several entries glued: no length bounds its span but the line's.</summary>
             public bool Repeated;
+            /// <summary>The key is closed slots and nothing else (no text, no tag): no anchor finds it, it is asked of every text that could be a run of entries.</summary>
+            public bool Anchorless;
+            /// <summary>The entries each hole may hold (null for a hole that is not closed).</summary>
+            public ClosedSet[] ClosedSets;
             /// <summary>For each hole, the longest entry a closed slot can hold, or -1 for a hole that is not closed.</summary>
             public int[] ClosedBound;
             /// <summary>The identifier of the key (<c>TemplateIds.Of</c>): what an entry's `use` and `class` are keyed by; worked out when first asked.</summary>
@@ -70,6 +74,7 @@ namespace UnityGameTranslator.Core
         private readonly List<Template> _templatesBySequence = new List<Template>();
         private AnchorAutomaton _anchors = new AnchorAutomaton();       // the templates met when the file was entered
         private int _anchored;                                           // how many templates (by sequence) the automaton holds
+        private readonly List<Template> _anchorless = new List<Template>();   // the templates made of closed slots alone
         private readonly List<Template> _arrivedTemplates = new List<Template>();   // the ones that came after, read beside it
         private readonly ShapedMemo<string> _tokenMemo = new ShapedMemo<string>();
         private readonly ShapedMemo<string> _textOfMemo = new ShapedMemo<string>();
@@ -85,7 +90,7 @@ namespace UnityGameTranslator.Core
 
         private void ClearTemplates()
         {
-            _templateOf.Clear(); _templatesBySequence.Clear(); _arrivedTemplates.Clear();
+            _templateOf.Clear(); _templatesBySequence.Clear(); _arrivedTemplates.Clear(); _anchorless.Clear();
             _anchors = new AnchorAutomaton(); _anchored = 0; _templateGeneration++;
             ForgetTemplates();
         }
@@ -108,6 +113,8 @@ namespace UnityGameTranslator.Core
             template.Sequence = _templatesBySequence.Count;
             _templateOf[key] = template;
             _templatesBySequence.Add(template);
+            // no anchor to find it by: asked of every text that could be entries (AnchorlessCandidates)
+            if (template.Anchorless) { _anchorless.Add(template); return; }
             // while a whole file is entered the automaton is made at the end; a key that comes later waits beside it
             if (_sortedKeysInOrder) _arrivedTemplates.Add(template);
         }
@@ -116,7 +123,7 @@ namespace UnityGameTranslator.Core
         private void BuildTemplateIndex()
         {
             var anchors = new AnchorAutomaton();
-            foreach (var template in _templatesBySequence) anchors.Add(template.Anchor, template.Sequence);
+            foreach (var template in _templatesBySequence) if (!template.Anchorless) anchors.Add(template.Anchor, template.Sequence);
             anchors.Build();
             _anchors = anchors;
             _anchored = _templatesBySequence.Count;
@@ -153,7 +160,7 @@ namespace UnityGameTranslator.Core
                 generation = _templateGeneration;
             }
             var anchors = new AnchorAutomaton();
-            foreach (var template in met) anchors.Add(template.Anchor, template.Sequence);
+            foreach (var template in met) if (!template.Anchorless) anchors.Add(template.Anchor, template.Sequence);
             anchors.Build();
             lock (_gate)
             {
@@ -282,17 +289,19 @@ namespace UnityGameTranslator.Core
         {
             if (key.IndexOf("[!", StringComparison.Ordinal) < 0) return null;
             int holes = 0, holeLength = 0, runStart = 0, bestStart = 0, bestLength = 0;
+            bool onlyClosed = true;   // every hole closed, and no tag
             int i = 0;
             while (i < key.Length)
             {
                 int end = -1;
-                if (key[i] == '<' && KeyTagAt(key, i, out end, out _)) { }
-                else if (key[i] == '[' && HoleEnd(key, i, out end)) { holes++; holeLength += end - i; }
+                if (key[i] == '<' && KeyTagAt(key, i, out end, out _)) onlyClosed = false;
+                else if (key[i] == '[' && HoleEnd(key, i, out end)) { holes++; holeLength += end - i; if (key[i + 2] != 'L') onlyClosed = false; }
                 else { i++; continue; }
                 if (i - runStart > bestLength) { bestStart = runStart; bestLength = i - runStart; }
                 i = end; runStart = end;
             }
             if (key.Length - runStart > bestLength) { bestStart = runStart; bestLength = key.Length - runStart; }
+            if (holes > 0 && bestLength == 0 && onlyClosed) return new Template { Key = key, Anchor = string.Empty, FixedLength = 0, Anchorless = true };
             if (holes == 0 || bestLength == 0) return null;
             return new Template { Key = key, Anchor = key.Substring(bestStart, bestLength), FixedLength = key.Length - holeLength };
         }
@@ -365,7 +374,8 @@ namespace UnityGameTranslator.Core
             fixedText.Append(tail);
             string fixedStr = fixedText.ToString();
             // a template whose fixed text holds no letter or digit (`#PlayerName#！`, a slot alone) matches any line ending so
-            if (holes.Count == 0 || longest.Length == 0 || !HasContent(Flatten(fixedStr))) { t.Dead = true; return false; }
+            // (closed slots alone are bounded by their entries: no fixed text is needed to keep them from matching any line)
+            if (holes.Count == 0 || (!t.Anchorless && (longest.Length == 0 || !HasContent(Flatten(fixedStr))))) { t.Dead = true; return false; }
             int breaks = 0;
             foreach (char c in fixedStr) if (c == (char)10) breaks++;
             // its edges: a hole at an edge is content (a name, a number); a literal edge is glue when the flattened literal is glue there
@@ -375,7 +385,7 @@ namespace UnityGameTranslator.Core
             t.ClosesOnGlue = !t.ClosesOnHole && flatTail.Length > 0 && !IsContent(flatTail, flatTail.Length - 1);
             t.FirstFlat = flatHead.Length > 0 ? flatHead[0] : '\0'; t.LastFlat = flatTail.Length > 0 ? flatTail[flatTail.Length - 1] : '\0';
             t.AfterFirstHole = literals.Count > 1 && literals[1].Count == 1 ? literals[1][0].Text : null;
-            t.ClosedBound = closedBound.ToArray(); t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
+            t.ClosedBound = closedBound.ToArray(); t.ClosedSets = sets.ToArray(); t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
             t.Pattern = new TemplatePattern(literals, kinds, sets); t.Breaks = breaks; t.MoreLines = moreLines || tags.Count > 0;
             return true;
         }
@@ -429,6 +439,7 @@ namespace UnityGameTranslator.Core
                     if (text.IndexOf(arrived.Anchor, StringComparison.Ordinal) >= 0) ids.Add(arrived.Sequence);
                 _listTicks += System.Diagnostics.Stopwatch.GetTimestamp() - afterPass; _listAnchorsRead += _arrivedTemplates.Count;
             }
+            AnchorlessCandidates(text, ids);
             if (ids.Count == 0) return null;
             var ordered = new List<int>(ids);
             ordered.Sort();
@@ -453,6 +464,25 @@ namespace UnityGameTranslator.Core
             if (best == null) return null;
             if (kept != null) kept.AddRange(bestKept);
             return Fill(best, bestFound, text);
+        }
+
+        /// <summary>
+        /// The templates made of closed slots alone that this text could be a run of entries of: long enough for one entry a slot and no longer than
+        /// the longest entries allow (unless a slot repeats), beginning with a character an entry of the first slot's list begins with and ending
+        /// with one the last's ends with. A necessary condition, never the match.
+        /// </summary>
+        private void AnchorlessCandidates(string text, HashSet<int> ids)
+        {
+            if (_anchorless.Count == 0 || text.Length == 0) return;
+            foreach (var t in _anchorless)
+            {
+                if (!Prepare(t)) continue;
+                long min = 0, max = 0;
+                foreach (var set in t.ClosedSets) { min += set.Shortest; max += set.Longest; }
+                if (text.Length < min || (!t.Repeated && text.Length > max)) continue;
+                if (!t.ClosedSets[0].BeginsWith(text[0]) || !t.ClosedSets[t.ClosedSets.Length - 1].EndsWith(text[text.Length - 1])) continue;
+                ids.Add(t.Sequence);
+            }
         }
 
         /// <summary>

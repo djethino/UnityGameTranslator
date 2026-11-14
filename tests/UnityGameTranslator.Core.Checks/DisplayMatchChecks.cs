@@ -20,6 +20,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatIsNotAnswered(check);
             TheBeginningOfALongerText(check);
             TheDoorsTellTheIndex(check);
+            WhatItCosts(check);
         }
 
         private static void WhenTheIndexLearns(Action<bool, string, string> check)
@@ -109,6 +110,69 @@ namespace UnityGameTranslator.Core.Checks
             display.Rebuild();
             check(display.BeginsLonger("A") && display.BeginsLonger("Ab") && !display.BeginsLonger("Abc") && !display.BeginsLonger("Sun"),
                 "a store replaced as a whole is read again, in order, once", "what is gone is gone");
+        }
+
+        private static void WhatItCosts(Action<bool, string, string> check)
+        {
+            // A file of 100 000 lines built here (no real text): short phrases of invented words, and a text of about
+            // 2 000 characters the game assembles from them. Composed runs on a text nothing else recognised, so on the
+            // path of every new text a scene shows.
+            const int lines = 100000;   // words, and a third as many two-word phrases beside them
+            var store = new Dictionary<string, TranslationEntry>(lines);
+            var random = new Random(11);
+            string Word(int k) => "w" + k.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            for (int i = 0; i < lines; i++)
+            {
+                store[Word(i)] = Line("t" + i);
+                if (i % 3 == 0) store[Word(i) + " " + Word(random.Next(lines))] = Line("p" + i);
+            }
+            var keys = new List<string>(store.Keys);
+
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var display = new DisplayMatch(store);
+            double indexMs = watch.Elapsed.TotalMilliseconds;
+            long indexMb = (GC.GetAllocatedBytesForCurrentThread() - allocatedBefore) / 1048576;
+
+            string Text(int pieces, bool withUnknown)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < pieces; i++)
+                {
+                    if (i > 0) sb.Append(i % 7 == 0 ? "\n" : " | ");
+                    sb.Append(withUnknown && i == pieces / 2 ? "zzzunknown" : Word(random.Next(lines)));
+                }
+                return sb.ToString();
+            }
+            string known = Text(300, false), unknown = Text(300, true);
+
+            double Time(string text, out long bytes, out bool answered)
+            {
+                GC.Collect();
+                long b0 = GC.GetAllocatedBytesForCurrentThread();
+                var w = System.Diagnostics.Stopwatch.StartNew();
+                answered = display.Composed(text, out _) != null;
+                w.Stop();
+                bytes = GC.GetAllocatedBytesForCurrentThread() - b0;
+                return w.Elapsed.TotalMilliseconds;
+            }
+            double knownMs = Time(known, out long knownBytes, out bool knownAnswered);
+            // the same text asked again is a table read (the game rewrites a tooltip every frame)
+            double againMs = Time(known, out _, out _);
+            double unknownMs = Time(unknown, out long unknownBytes, out bool unknownAnswered);
+
+            // a line added: its key enters the indexes and the kept cuts are forgotten
+            store["w999999 w999998"] = Line("added");
+            long a1 = GC.GetAllocatedBytesForCurrentThread();
+            var w2 = System.Diagnostics.Stopwatch.StartNew();
+            display.Added("w999999 w999998");
+            double addMs = w2.Elapsed.TotalMilliseconds;
+
+            check(knownAnswered && !unknownAnswered,
+                $"MEASURED on {lines} synthetic lines, a text of {known.Length} characters / 300 pieces: composed {knownMs:F1} ms and {knownBytes / 1024} KB allocated "
+                + $"(asked again {againMs:F3} ms); with one word nobody knows, refused in {unknownMs:F1} ms and {unknownBytes / 1024} KB; "
+                + $"the indexes of the whole file made once in {indexMs:F0} ms and {indexMb} MB allocated; one line added {addMs:F3} ms",
+                "Composed answers only when every piece is known; the cost is paid once per text met, then read from a table");
         }
 
         private static void TheDoorsTellTheIndex(Action<bool, string, string> check)

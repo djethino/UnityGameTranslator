@@ -46,6 +46,12 @@ namespace UnityGameTranslator.Core
             public List<int> Touching;           // the holes of two slots touching (`{3}{0}`): the cut is searched
             public int Breaks;
             public bool MoreLines;
+            /// <summary>The key itself begins (ends) with glue — a tag, a sign: only then may its span in a composed line begin (end) on glue.</summary>
+            public bool OpensOnGlue, ClosesOnGlue;
+            /// <summary>The key begins (ends) with a hole: its span may begin (end) on a tag when that hole's value is a text wrapped whole in tags, never on a tag it does not close.</summary>
+            public bool OpensOnHole, ClosesOnHole;
+            /// <summary>The first and last character of the key's fixed text as the composition reads it (tags one glue character): a span of a line is tried only where they stand.</summary>
+            public char FirstFlat, LastFlat;
             /// <summary>Which of two templates a line matches is the more specific: more fixed text.</summary>
             public int Specificity => FixedLength * 2;
             /// <summary>Whether a text with this many line breaks can fill the template whole (a final break may stand outside: `$` matches before it).</summary>
@@ -296,6 +302,12 @@ namespace UnityGameTranslator.Core
             if (holes.Count == 0 || longest.Length == 0 || !HasContent(Flatten(fixedStr))) { t.Dead = true; return false; }
             int breaks = 0;
             foreach (char c in fixedStr) if (c == (char)10) breaks++;
+            // its edges: a hole at an edge is content (a name, a number); a literal edge is glue when the flattened literal is glue there
+            string head = key.Substring(0, holes[0].Index), flatHead = Flatten(head), flatTail = Flatten(tail);
+            t.OpensOnHole = holes[0].Index == 0; t.ClosesOnHole = at == key.Length;
+            t.OpensOnGlue = !t.OpensOnHole && flatHead.Length > 0 && !IsContent(flatHead, 0);
+            t.ClosesOnGlue = !t.ClosesOnHole && flatTail.Length > 0 && !IsContent(flatTail, flatTail.Length - 1);
+            t.FirstFlat = flatHead.Length > 0 ? flatHead[0] : '\0'; t.LastFlat = flatTail.Length > 0 ? flatTail[flatTail.Length - 1] : '\0';
             t.Order = order; t.Tags = tags; t.Touching = touching.Count > 0 ? touching : null;
             t.Pattern = new TemplatePattern(literals, kinds); t.Breaks = breaks; t.MoreLines = moreLines || tags.Count > 0;
             return true;
@@ -374,6 +386,64 @@ namespace UnityGameTranslator.Core
             if (best == null) return null;
             if (kept != null) kept.AddRange(bestKept);
             return Fill(best, bestFound, text);
+        }
+
+        /// <summary>
+        /// The templates a text may hold a PIECE of — a template from a position to an edge of the same line, a piece of a composed
+        /// line as a known entry is: those whose anchor the text holds, the most specific first (the first that matches a span is
+        /// the one taken). Null when there is none. Read the way <see cref="ByTokenNow"/> reads them: one pass of the automaton and a
+        /// look at the few that arrived since.
+        /// </summary>
+        private List<Template> TemplatePieces(string text)
+        {
+            if (_templatesBySequence.Count == 0) return null;
+            var ids = new HashSet<int>();
+            _anchors.Candidates(text, ids);
+            foreach (var arrived in _arrivedTemplates)
+                if (text.IndexOf(arrived.Anchor, StringComparison.Ordinal) >= 0) ids.Add(arrived.Sequence);
+            if (ids.Count == 0) return null;
+            List<Template> found = null;
+            foreach (int id in ids)
+            {
+                var t = _templatesBySequence[id];
+                // a template of several lines is the ladder's; a piece lives in one line
+                if (!Prepare(t) || t.Key.IndexOf((char)10) >= 0) continue;
+                (found ?? (found = new List<Template>())).Add(t);
+            }
+            found?.Sort((a, b) => a.Specificity != b.Specificity ? b.Specificity.CompareTo(a.Specificity) : a.Sequence.CompareTo(b.Sequence));
+            return found;
+        }
+
+        // What a ladder piece's slots may take from the composition: nothing (kept words exist only where nothing translates)
+        private static readonly Dictionary<string, string> NoComposedSlots = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// A template matched on a SPAN of a line, its slots holding what the token rung lets them, filled: the translation of that
+        /// span, and the words it kept as shown. Null when the template is not that span's. The match is made on the span alone, so
+        /// <see cref="Cuts"/> judges a hole at the span's edge against the span, and the composition has judged the span's edges
+        /// (an edge of the line's own cut: a word's start and end are never inside a word).
+        /// </summary>
+        private string TemplateOnSpan(Template t, string span, bool keepWords, out List<string> kept)
+        {
+            kept = keepWords ? new List<string>() : null;
+            var outer = _composedSlots;
+            _composedSlots = keepWords ? new Dictionary<string, string>(StringComparer.Ordinal) : NoComposedSlots;
+            // ONE level: a piece's slot keeps one word, never several composed — the composition already cuts the words around the
+            // piece, and a slot composing in its turn made every span of a line a new text to compose
+            _slotDepth++;
+            try
+            {
+                var found = MatchSlots(t, span, new Cuts(span), ref kept);
+                if (found == null) return null;
+                // begun (ended) on a tag by a hole: its value wrapped whole, or the hole took a tag it does not close
+                int last = t.Order.Count - 1;
+                string firstValue = span.Substring(found.Start[0], found.End[0] - found.Start[0]);
+                string lastValue = span.Substring(found.Start[last], found.End[last] - found.Start[last]);
+                if (t.OpensOnHole && span.Length > 0 && !IsContent(span, 0) && Inside(firstValue) == null && !IsSlot(firstValue)) return null;
+                if (t.ClosesOnHole && span.Length > 0 && !IsContent(span, span.Length - 1) && Inside(lastValue) == null && !IsSlot(lastValue)) return null;
+                return Fill(t, found, span);
+            }
+            finally { _slotDepth--; _composedSlots = outer; }
         }
 
         /// <summary>The places a text may be cut, read once from Unicode's line breaking, when a hole is judged.</summary>

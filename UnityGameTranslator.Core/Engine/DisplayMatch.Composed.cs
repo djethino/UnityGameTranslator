@@ -448,8 +448,39 @@ namespace UnityGameTranslator.Core
             var best = new int[n + 1];
             var from = new int[n + 1];
             var piece = new string[n + 1];
+            var filledAt = new string[n + 1];   // a template's translation, filled, for the span ending here
+            var filledKept = new List<string>[n + 1];
             for (int i = 1; i <= n; i++) best[i] = int.MaxValue;
             var lengths = PieceLengths();
+            // the templates (a key with holes: `[!v*0] won [!v*1]`) whose anchor the text holds — a piece too, inside a line
+            var templates = TemplatePieces(normalizedText);
+            var lineTemplates = templates == null ? null : new Dictionary<int, List<Template>>();
+            var anchorsIn = templates == null ? null : new Dictionary<Template, List<int>>();
+            // How long a span a template may fill: the key's own fixed text plus, for each hole, the longest thing a hole of the token
+            // rung can hold — an entry the file knows (the longest piece), a word of this line, a run of signs of this line (what the game
+            // shows in place of a number), and the two glue characters of the tags wrapping a value. A span longer than that cannot match,
+            // so it is not tried: a line of 2 000 characters held 220 000 spans for one template, 24 s.
+            int maxHole = 0;
+            if (templates != null)
+            {
+                if (lengths.Length > 0) maxHole = lengths[lengths.Length - 1];
+                for (int a = 0, run = 0, signs = 0; a <= n; a++)
+                {
+                    run = a < n && IsWord(a) ? run + 1 : 0;
+                    signs = a < n && !IsWord(a) && flat[a] != '\n' ? signs + 1 : 0;
+                    if (run > maxHole) maxHole = run;
+                    if (signs > maxHole) maxHole = signs;
+                }
+                maxHole += 2;
+            }
+            List<int> AnchorsIn(string text, Template t)
+            {
+                if (anchorsIn.TryGetValue(t, out var found)) return found;
+                found = new List<int>();
+                for (int at = text.IndexOf(t.Anchor, StringComparison.Ordinal); at >= 0; at = text.IndexOf(t.Anchor, at + 1, StringComparison.Ordinal)) found.Add(at);
+                anchorsIn[t] = found;
+                return found;
+            }
 
             // A RUN of words joined by spaces only, kept whole, at one unknown word plus one per word: the known little words
             // of a sentence nobody knows are not translated inside it. Two unknown words around known ones cost more apart
@@ -475,15 +506,15 @@ namespace UnityGameTranslator.Core
                     if (chainFrom >= 0)
                     {
                         int through = chainBest + unknownCost + chainRank + 1;
-                        if (through < best[e] || (through == best[e] && chainFrom <= from[e])) { best[e] = through; from[e] = chainFrom; piece[e] = null; unknown[e] = true; }
+                        if (through < best[e] || (through == best[e] && chainFrom <= from[e])) { best[e] = through; from[e] = chainFrom; piece[e] = null; unknown[e] = true; filledAt[e] = null; }
                     }
                 }
                 if (best[i] == int.MaxValue) continue;
-                if (Glue(i) && best[i] < best[i + 1]) { best[i + 1] = best[i]; from[i + 1] = i; piece[i + 1] = null; unknown[i + 1] = false; }
+                if (Glue(i) && best[i] < best[i + 1]) { best[i + 1] = best[i]; from[i + 1] = i; piece[i + 1] = null; unknown[i + 1] = false; filledAt[i + 1] = null; }
                 // a whole word (a run of content between two glues) no piece covers: kept as shown
                 if (wordStart)
                 {
-                    if (best[i] + unknownCost < best[e]) { best[e] = best[i] + unknownCost; from[e] = i; piece[e] = null; unknown[e] = true; }
+                    if (best[i] + unknownCost < best[e]) { best[e] = best[i] + unknownCost; from[e] = i; piece[e] = null; unknown[e] = true; filledAt[e] = null; }
                     if (best[i] - chainRank < chainBest) { chainBest = best[i] - chainRank; chainFrom = i; }
                 }
                 if (!edge[i]) continue;
@@ -498,18 +529,75 @@ namespace UnityGameTranslator.Core
                     if (i + len > n) break;
                     if (!edge[i + len] || best[i] + 1 >= best[i + len]) continue;
                     if (_pieces[len].TryGetValue(flat.Substring(i, len), out var key))
-                    { best[i + len] = best[i] + 1; from[i + len] = i; piece[i + len] = key; unknown[i + len] = false; }
+                    { best[i + len] = best[i] + 1; from[i + len] = i; piece[i + len] = key; unknown[i + len] = false; filledAt[i + len] = null; }
+                }
+                // A template from here to an edge of the SAME line, its holes holding what the token rung lets them (a word it
+                // kept as shown too, where nothing translates) — a piece as an entry is: it starts and ends on content, unless
+                // the key itself starts (ends) with that glue. 🔴 The holes' own words are judged as the token rung judges them,
+                // a WHOLE word of the span each (`Ta` + `b` of `[!v*0]b` is the start of `Tab`, never a piece).
+                if (templates != null)
+                {
+                    int lineEnd = flat.IndexOf('\n', i);
+                    if (lineEnd < 0) lineEnd = n;
+                    // the templates whose anchor is in THIS line, found once per line: a game's event log holds a hundred lines
+                    if (!lineTemplates.TryGetValue(lineEnd, out var inLine))
+                    {
+                        int lineStart = i == 0 ? 0 : flat.LastIndexOf('\n', i - 1) + 1;
+                        string lineText = normalizedText.Substring(map[lineStart], map[lineEnd] - map[lineStart]);
+                        List<Template> here = null;
+                        foreach (var t in templates) if (lineText.IndexOf(t.Anchor, StringComparison.Ordinal) >= 0) (here ?? (here = new List<Template>())).Add(t);
+                        lineTemplates[lineEnd] = inLine = here;
+                    }
+                    if (inLine != null)
+                    {
+                        // a span holds the template's anchor, whole: the first occurrence at or after the span's start puts the
+                        // earliest end a span may have — read from the raw text, once per template and per start
+                        int minEnd = int.MaxValue, widest = 0;
+                        var from_i = new int[inLine.Count];
+                        for (int k = 0; k < inLine.Count; k++)
+                        {
+                            from_i[k] = -1;
+                            var occurrences = AnchorsIn(normalizedText, inLine[k]);
+                            int at0 = occurrences.BinarySearch(map[i]);
+                            if (at0 < 0) at0 = ~at0;
+                            if (at0 >= occurrences.Count) continue;
+                            from_i[k] = occurrences[at0] + inLine[k].Anchor.Length;   // raw end of the first anchor from here
+                            if (from_i[k] < minEnd) minEnd = from_i[k];
+                            widest = Math.Max(widest, inLine[k].FixedLength + inLine[k].Order.Count * maxHole);
+                        }
+                        if (minEnd != int.MaxValue)
+                            for (int j = i + 1; j <= lineEnd && j - i <= widest; j++)
+                            {
+                                if (map[j] < minEnd || !edge[j] || best[i] + 1 >= best[j]) continue;
+                                bool startsOnGlue = !IsWord(i), endsOnGlue = !IsWord(j - 1);
+                                string span = null;
+                                for (int k = 0; k < inLine.Count; k++)
+                                {
+                                    var t = inLine[k];
+                                    if (from_i[k] < 0 || map[j] < from_i[k] || j - i > t.FixedLength + t.Order.Count * maxHole) continue;
+                                    if (startsOnGlue && !t.OpensOnGlue && !t.OpensOnHole || endsOnGlue && !t.ClosesOnGlue && !t.ClosesOnHole) continue;
+                                    if (!t.OpensOnHole && flat[i] != t.FirstFlat || !t.ClosesOnHole && flat[j - 1] != t.LastFlat) continue;
+                                    if (span == null) span = normalizedText.Substring(map[i], map[j] - map[i]);
+                                    string filled = TemplateOnSpan(t, span, unknownWords, out var these);
+                                    if (filled == null) continue;
+                                    best[j] = best[i] + 1; from[j] = i; piece[j] = null; unknown[j] = false;
+                                    filledAt[j] = filled; filledKept[j] = these;
+                                    break;
+                                }
+                            }
+                    }
                 }
             }
             if (best[n] == int.MaxValue || best[n] == 0) return null;
-            if (!asLine && best[n] == 1 && piece[n] != null && from[n] == 0) return null;   // the whole line is one entry: the ladder above had it
+            if (!asLine && best[n] == 1 && (piece[n] != null || filledAt[n] != null) && from[n] == 0) return null;   // the whole line is one entry: the ladder above had it
 
             // the cut, left to right
-            var spans = new List<(int Start, int End, string Key)>();
+            var spans = new List<(int Start, int End, string Key, string Filled)>();
             for (int at = n; at > 0; at = from[at])
             {
-                spans.Add((from[at], at, piece[at]));
+                spans.Add((from[at], at, piece[at], filledAt[at]));
                 if (unknown[at]) kept.Add(normalizedText.Substring(map[from[at]], map[at] - map[from[at]]));
+                if (filledAt[at] != null && filledKept[at] != null) kept.AddRange(filledKept[at]);
             }
             spans.Reverse();
 
@@ -535,12 +623,14 @@ namespace UnityGameTranslator.Core
                 glue = null;
             }
 
-            foreach (var (start, end, key) in spans)
+            foreach (var (start, end, key, filled) in spans)
             {
-                if (key == null) { glue = (glue ?? "") + normalizedText.Substring(map[start], map[end] - map[start]); continue; }
+                if (key == null && filled == null) { glue = (glue ?? "") + normalizedText.Substring(map[start], map[end] - map[start]); continue; }
                 pieceCount++;
                 Join(true);
                 afterPiece = true;
+                // a template's span: its translation as filled
+                if (filled != null) { Put(filled, true); continue; }
                 // the piece's own slots, in the order its text holds them, become the line's slots of that span, in order
                 // (a wrapped piece's inside may start at `[!v*1]`: its slots are told by their order, not their number)
                 var (pieceKey, pieceValue) = PieceOf(key);

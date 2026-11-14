@@ -1621,15 +1621,34 @@
       "queued": [ "Tabcdefgh" ]
     },
     {
-      "id": "keep/a-slot-at-the-edge-of-the-line-never-composes-several-words",
-      "why": "F2: a slot with several words at the edge of the line could swallow a whole sentence: only one word is kept there. The line stays as the game wrote it (and is sent)",
+      "id": "keep/a-template-is-a-piece-of-a-line-whose-first-words-nobody-knows",
+      "why": "F3: the line is not the template's whole (its first word is no entry's), but the template is a PIECE of it, as an entry is: `Racer won a great race` is `[!v*0] won a great race` with `Racer` a known entry, `Zed` kept as shown. A slot at the edge of the line keeps one word, never several: the piece's slot is `Racer` alone",
       "keepsUnknownWords": true,
       "file": { "[!v*0] won a great race": "[!v*0] a gagné une grande course", "Racer": "Coureur" },
       "steps": [
         { "f": 1, "t": 0.0, "write": "Zed Racer won a great race", "shows": "Zed Racer won a great race" },
-        { "f": 30, "t": 0.6, "tick": true, "shows": "Zed Racer won a great race" }
+        { "f": 30, "t": 0.6, "tick": true, "shows": "Zed Coureur a gagné une grande course" }
       ],
       "queued": [ "Zed Racer won a great race" ]
+    },
+    {
+      "id": "composed/a-template-is-a-piece-of-a-line",
+      "why": "F3: a line the game assembled from an entry (`hello`) and a text the file holds a TEMPLATE of (`Total: 12 gold!` over `Total: [!v*0] gold!`): the template is a piece of the line as an entry is, its slot a number the line holds. No backend change: the ladder's composed rung answers it",
+      "file": { "hello": "bonjour", "iron": "fer", "Total: [!v*0] gold!": "Total : [!v*0] or !" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "hello, Total: iron gold!", "shows": "bonjour, Total : fer or !" }
+      ],
+      "queued": []
+    },
+    {
+      "id": "composed/a-template-piece-never-takes-the-start-of-a-word",
+      "why": "🔴 F3: the template `[!v*0]b` and the entry `Ta` would make a piece of `Tab` — `Ta` is the start of the word, not a word of its own (UAX #14 allows no break between `a` and `b`) — and the line became `voir Tx bis maintenant`. A piece is judged as the token rung judges a template: whole words only. The line stays as the game wrote it (and is sent)",
+      "file": { "see": "voir", "now": "maintenant", "Ta": "Tx", "[!v*0]b": "[!v*0] bis" },
+      "steps": [
+        { "f": 1, "t": 0.0, "write": "see Tab now", "shows": "see Tab now" },
+        { "f": 30, "t": 0.6, "tick": true, "shows": "see Tab now" }
+      ],
+      "queued": [ "see Tab now" ]
     }
   ]
 }

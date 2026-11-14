@@ -28,6 +28,7 @@ namespace UnityGameTranslator.Core.Checks
             TheIndexIsNotMadeAgainForEachLine(check);
             WhatKeepingUnknownWordsCosts(check);
             WhenAKeptLineReadsBetterWhole(check);
+            WhatTemplatesAsPiecesCost(check);
             TEMPDump();
             WhatTheHoledRungCosts(check);
             TheSearchIsTheEnginesMatch(check);
@@ -681,6 +682,57 @@ namespace UnityGameTranslator.Core.Checks
             string zed = oneLetter.Keeping("Zed item", out keptTab);
             check(zed == "Zed objet" && keptTab.Count == 1 && keptTab[0] == "Zed", "…and keeps a word that is one (`Zed` of `Zed item`)", $"the same rule, the other side of it (got [{zed}])");
             check(KeptWords.Active != KeptWords.Candidate.Everything, "and the one in force is never `everything`", "that candidate exists to measure with");
+        }
+
+        // What the composition costs once a TEMPLATE is a piece of a line (a key with holes, tried on every span of a line from an edge to an
+        // edge): a file of 50 000 words and 20 000 templates of every shape — fixed text first, last, both, holes at both edges — and
+        // texts of 200, 2 000 and 20 000 characters that hold the anchors of several of them over and over. Time and bytes, the same
+        // text asked once, the ladder's composition and the one that keeps unknown words.
+        private static void WhatTemplatesAsPiecesCost(Action<bool, string, string> check)
+        {
+            var random = new Random(23);
+            var store = new Dictionary<string, TranslationEntry>();
+            for (int i = 0; i < 50000; i++) store["w" + i] = Line("t" + i);
+            for (int i = 0; i < 5000; i++) store["anchor" + i + " [!v*0]"] = Line("a" + i + " [!v*0]");
+            for (int i = 0; i < 5000; i++) store["[!v*0] anchor" + i] = Line("[!v*0] b" + i);
+            for (int i = 0; i < 5000; i++) store["[!v*0] anchor" + i + " [!v*1]"] = Line("[!v*0] c" + i + " [!v*1]");
+            for (int i = 0; i < 5000; i++) store["x" + i + "<b>[!v*0]</b>y" + i] = Line("[!v*0]");
+            store["[!v*0] foo [!v*1]"] = Line("[!v*0] bar [!v*1]");
+            store["[!v*0] foo"] = Line("[!v*0] bar");
+            var display = new DisplayMatch(store);
+            display.Rebuild();
+            var compose = typeof(DisplayMatch).GetMethod("Compose", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            string Text(string kind, int chars)
+            {
+                var sb = new System.Text.StringBuilder();
+                while (sb.Length < chars)
+                    switch (kind)
+                    {
+                        case "the anchor over and over": sb.Append("w").Append(random.Next(50000)).Append(" foo "); break;
+                        case "several anchors": sb.Append(random.Next(3) == 0 ? "zq" : "w").Append(random.Next(50000)).Append(" anchor").Append(random.Next(20)).Append(' '); break;
+                        default: sb.Append("w").Append(random.Next(50000)).Append(' ').Append("zq").Append(random.Next(100)).Append(' '); break;
+                    }
+                return sb.ToString();
+            }
+            var report = new System.Text.StringBuilder();
+            double worst = 0;
+            foreach (string kind in new[] { "the anchor over and over", "several anchors", "no anchor at all" })
+                foreach (int chars in new[] { 200, 2000, 20000 })
+                    foreach (bool keeping in new[] { false, true })
+                    {
+                        string text = Text(kind, chars);
+                        GC.Collect();
+                        long a0 = GC.GetAllocatedBytesForCurrentThread();
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        object[] args = { text, keeping, 0, null, false };
+                        compose.Invoke(display, args);
+                        double ms = watch.Elapsed.TotalMilliseconds;
+                        long kb = (GC.GetAllocatedBytesForCurrentThread() - a0) / 1024;
+                        worst = Math.Max(worst, ms);
+                        report.Append($"[{kind}, {text.Length} chars{(keeping ? ", keeping" : "")}] {ms:F1} ms {kb} KB; ");
+                    }
+            check(true, $"MEASURED the composition with templates as pieces (worst {worst:F0} ms): " + report, "a template tried on every span of a line, from an edge to an edge");
+            check(worst < 500, $"no shape of 20 000 characters takes half a second with templates as pieces ({worst:F0} ms at worst)", "24 s at 2 000 characters before a span was bounded by what a hole can hold; a loose ceiling, noise-proof");
         }
 
         private static void WhatKeepingUnknownWordsCosts(Action<bool, string, string> check)

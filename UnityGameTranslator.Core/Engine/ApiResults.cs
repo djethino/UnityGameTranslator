@@ -428,6 +428,8 @@ namespace UnityGameTranslator.Core
         /// safe to keep using. Null on servers that do not report it.
         /// </summary>
         public bool? MainAbandoned { get; set; }
+        /// <summary>The highest format of translation file the server KEEPS (<c>format</c> of the answer, additive). Null when the answer has none: a server that keeps the format 1 only (<see cref="TranslationFormat.ServerKeeps"/>).</summary>
+        public int? KeepsFormat { get; set; }
         /// <summary>Number of branches contributing to this UUID (if this is Main)</summary>
         public int BranchesCount { get; set; }
 
@@ -737,6 +739,7 @@ namespace UnityGameTranslator.Core
                 MainAbandoned = state.MainAbandoned,
                 BranchFrozen = state.BranchFrozen,
                 MainIgnoring = state.MainIgnoring,
+                KeepsFormat = state.KeepsFormat,
                 Status = state.Status,
                 Game = state.Game,
                 GameSwitchPending = state.GameSwitchPending,
@@ -890,6 +893,9 @@ namespace UnityGameTranslator.Core
         /// Null on servers too old to report it.
         /// </summary>
         public bool? MainAbandoned { get; set; }
+
+        /// <summary>The highest format of translation file the server KEEPS, as <c>check-uuid</c> said it; null when it said nothing (a server that keeps the format 1 only). Carried over by a stream, which does not carry it.</summary>
+        public int? KeepsFormat { get; set; }
 
         /// <summary>
         /// The Main was told about this branch, has edited their own file since, and has taken

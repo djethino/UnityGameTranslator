@@ -36,9 +36,11 @@ namespace UnityGameTranslator.Core
             Dictionary<string, TranslationEntry> ancestor)
         {
             // The format of each side: what its file declared (LineSet.Format, read with the lines), or
-            // the format 2 as soon as a line holds a field of it. The local side is this mod's own file.
+            // the format 2 as soon as a line holds a field of it. 🔴 A plain dictionary that holds none is a file of the
+            // format 1, whatever this mod READS: `TranslationFormat.Current` is what the mod reads and announces, never the
+            // format of a file (read as 2, "holds no mark" would become "removed it" and a remote term would lose its mark).
             return MergeWithTags(local, remote, ancestor,
-                LineSet.FormatOf(local, TranslationFormat.Current),
+                LineSet.FormatOf(local),
                 LineSet.FormatOf(remote), LineSet.FormatOf(ancestor));
         }
 

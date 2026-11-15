@@ -971,6 +971,24 @@ namespace UnityGameTranslator.Core
             HoldsGameLists = Store.HoldsGameLists,
         };
 
+        /// <summary>
+        /// The display reads the file's game lists (closed slots, the forms an entry gives, the templates with no fixed text) when the file HOLDS them —
+        /// a file of the format 2. A file of the format 1 holds none: nothing is asked of the display beyond its ordinary indexes, which is what it did
+        /// before the mod read the format 2 (the replays of traces on such files are the proof). Said where a file is loaded or its lines replaced
+        /// as a whole, under the cache's lock.
+        /// </summary>
+        /// <param name="rebuild">The lines of a store the display already knew were replaced as a whole (a merge, a download): its indexes are made again. A file just loaded has them made by the display's first ask.</param>
+        private static void UseTheListsOfTheFile(bool rebuild)
+        {
+            var lists = Store.ListsSection;
+            // a file just loaded: its indexes are made once, with its lists when it has them (none: read exactly as before)
+            if (!rebuild) { DisplayMatch.For(TranslationCache, lists); return; }
+            var display = DisplayMatch.For(TranslationCache);
+            // a file that had lists and no longer does forgets them (and the indexes are made again with that); one that never had any is read as before
+            if (lists != null || display.FormatTwo != null) display.UseFormatTwo(lists);
+            else display.Rebuild();
+        }
+
         // The terms of the file, indexed ONCE for finding them in the words of a retranslation (Common.TermIndex: immutable).
         // Built when first asked, forgotten when a line that is or was a term changes, or the whole file does — by event.
         private static TermIndex _termIndex;
@@ -3355,7 +3373,7 @@ namespace UnityGameTranslator.Core
                 RememberTerms();
                 // The indexes of the ways the game shows a line other than the file writes it, made here with the
                 // file rather than at the first text asked on the screen.
-                DisplayMatch.For(TranslationCache);
+                UseTheListsOfTheFile(rebuild: false);
                 foreach (var kv in TranslationCache)
                     IndexTranslatedValue(kv.Key, kv.Value.ShownOrValue, ownUi: false);
                 // The interface's, into ITS OWN index — never the game's. LoadModUiCache fills it
@@ -4113,7 +4131,28 @@ namespace UnityGameTranslator.Core
         /// door that does it, and by the recount every save makes, so a door that forgot is caught
         /// up at its save at the latest.
         /// </summary>
-        private static void ContentChanged() => _contentHash.Changed();
+        private static void ContentChanged()
+        {
+            _contentHash.Changed();
+            _contentFormat = 0;
+        }
+
+        // The format of what the file holds, worked out once and forgotten when a line changes (0: not worked out)
+        private static volatile int _contentFormat;
+
+        /// <summary>
+        /// The format of what the file CONTAINS — 2 when it holds the game's lists or a line with a field of the format 2, else 1
+        /// (<see cref="TranslationFormat.OfContent"/>; never <see cref="TranslationFormat.Current"/>). Kept until a line changes.
+        /// </summary>
+        internal static int ContentFormat
+        {
+            get
+            {
+                int known = _contentFormat;
+                if (known != 0) return known;
+                lock (lockObj) return _contentFormat = TranslationFormat.OfContent(Store.HoldsGameLists, LinesWithFields(TranslationCache));
+            }
+        }
 
         private static string HashTheContent()
         {
@@ -4373,7 +4412,7 @@ namespace UnityGameTranslator.Core
                     TranslationCache[kvp.Key] = kvp.Value;
                 Links.Rebuild(TranslationCache);
                 RememberTerms();
-                DisplayMatch.For(TranslationCache).Rebuild();
+                UseTheListsOfTheFile(rebuild: true);
                 ContentChanged();
             }
         }

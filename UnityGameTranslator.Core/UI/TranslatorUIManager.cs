@@ -5571,6 +5571,13 @@ namespace UnityGameTranslator.Core.UI
                 ? TranslationFormat.UpdateTheMod
                 : null;
 
+        /// <summary>
+        /// What is said when a translation was taken: the act, and — once, at the moment — what a file of a format beyond the format 1 means for
+        /// an older UGT Mod (<see cref="TranslationFormat.OlderModsCannotRead"/>, the socle's sentence, whatever the format is).
+        /// </summary>
+        private static string WithTheFormat(string done, TranslationInfo translation)
+            => translation != null && translation.FormatVersion > 1 ? done + " " + TranslationFormat.OlderModsCannotRead(translation.FormatVersion) : done;
+
         public static async Task DownloadTranslation(TranslationInfo translation, Action<bool, string> onComplete = null)
         {
             if (translation == null)
@@ -5696,7 +5703,7 @@ namespace UnityGameTranslator.Core.UI
                             explicitRequest: true);
 
                         MainPanel?.RefreshUI();
-                        onComplete?.Invoke(true, "Downloaded successfully!");
+                        onComplete?.Invoke(true, WithTheFormat("Downloaded successfully!", translation));
                     }
                     else
                     {
@@ -5810,7 +5817,7 @@ namespace UnityGameTranslator.Core.UI
                             var remoteSettings = TranslationSettings.FromJsonText(content);
 
                             ApplyMergeWithTags(mergeResult, fileHash, remoteTranslations, remoteSettings);
-                            onComplete?.Invoke(true, "Merged successfully!");
+                            onComplete?.Invoke(true, WithTheFormat("Merged successfully!", translation));
 
                             // First contact with a community translation: its
                             // fonts and exclusions are usually the reason it

@@ -170,6 +170,7 @@ namespace UnityGameTranslator.Core.Checks
                     d["MainUsername"] = r.MainUsername;
                     d["MainMissing"] = r.MainMissing;
                     d["MainAbandoned"] = r.MainAbandoned;
+                    d["KeepsFormat"] = r.KeepsFormat;
                     d["BranchesCount"] = r.BranchesCount;
                     d["AcceptsBranches"] = r.AcceptsBranches;
                     d["BranchFrozen"] = r.BranchFrozen;

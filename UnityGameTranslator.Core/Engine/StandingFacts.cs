@@ -30,6 +30,8 @@ namespace UnityGameTranslator.Core
                 LocalChanges = TranslatorCore.LocalChangesCount,
                 MetadataDirty = TranslatorCore.MetadataDirty,
                 LastSyncedHash = TranslatorCore.LastSyncedHash,
+                // What the file CONTAINS (never what this mod reads): a server that keeps a lower format must not be sent it (common Uploads.FormatWall)
+                FileFormat = TranslatorCore.ContentFormat,
                 ContentHash = withContentHash && server != null && server.Exists
                     ? TranslatorCore.ComputeContentHash()
                     : null,

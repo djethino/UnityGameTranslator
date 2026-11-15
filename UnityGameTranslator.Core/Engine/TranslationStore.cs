@@ -131,6 +131,9 @@ namespace UnityGameTranslator.Core
         /// <summary>The file carried the game's lists (<c>_lists</c>): what stamps it as a file of the format 2 whatever its lines hold.</summary>
         public bool HoldsGameLists => _otherMetadata != null && _otherMetadata.ContainsKey("_lists");
 
+        /// <summary>The file's <c>_lists</c> section as it was read (the lists and the game's own tokens), or null for a file that has none — every file of the format 1.</summary>
+        public JToken ListsSection => _otherMetadata != null && _otherMetadata.TryGetValue("_lists", out var section) ? section : null;
+
         /// <summary>The game's lists, name and values, as <c>_lists.lists</c> holds them (what the socle's term rules read); empty when the file holds none.</summary>
         public List<KeyValuePair<string, IReadOnlyList<string>>> GameLists()
         {

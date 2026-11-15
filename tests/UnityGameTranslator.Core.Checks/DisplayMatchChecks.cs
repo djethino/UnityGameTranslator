@@ -1042,8 +1042,12 @@ namespace UnityGameTranslator.Core.Checks
             check(Regex.IsMatch(source, @"DisplayMatch\.For\(TranslationCache\)\.Added\("),
                 "a line that arrives (the editor, a retranslation, a new translation) is told to the index",
                 "TranslatorCore is not linked here: its source is read — the index moves on an event, never on a count");
-            check(Regex.IsMatch(source, @"DisplayMatch\.For\(TranslationCache\)\.Rebuild\("),
+            // a cache replaced whole (a merge, a download) is indexed again — through the one door that also hands the display the file's lists
+            check(Regex.IsMatch(source, @"UseTheListsOfTheFile\(rebuild: true\)") && Regex.IsMatch(source, @"else display\.Rebuild\(\);"),
                 "a cache replaced whole is indexed again", "a merge, a download");
+            // a file just loaded has its indexes made ONCE, with its lists when it has them
+            check(Regex.IsMatch(source, @"UseTheListsOfTheFile\(rebuild: false\)") && Regex.IsMatch(source, @"DisplayMatch\.For\(TranslationCache, lists\)"),
+                "a file just loaded has its indexes made once, with the lists of its file", "no second build for a file of the format 2");
         }
 
         private static string FindCore()

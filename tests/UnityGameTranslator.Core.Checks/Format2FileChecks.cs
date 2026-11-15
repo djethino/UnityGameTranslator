@@ -554,6 +554,18 @@ namespace UnityGameTranslator.Core.Checks
             check(!ReferenceEquals(plain.Merged["Play"], remote["Play"]) && remote["Play"].Fields == null,
                 "the line built is a copy; the side it came from is not touched", "the caller's instances stay theirs");
 
+            // 1b. A plain local dictionary of the format 1 (no field in it) against a remote file of the format 2: what the local side lacks it never
+            // removed, whatever format this mod reads — the remote line keeps its mark and its forms.
+            var plainLocal = new Dictionary<string, TranslationEntry> { ["Play"] = Line("Jouer", "A", 1) };
+            var markedRemote = new Dictionary<string, TranslationEntry>
+            {
+                ["Play"] = Line("Jouer", "A", 1, new LineFields(true, new[] { new KeyValuePair<string, string>("f1", "jouons") }, null, null, null, null, null)),
+            };
+            var keptMark = TranslationMerger.MergeWithTags(plainLocal, markedRemote, new Dictionary<string, TranslationEntry> { ["Play"] = markedRemote["Play"] });
+            check(keptMark.Merged["Play"].Fields != null && keptMark.Merged["Play"].Fields.Term && keptMark.Merged["Play"].Fields.Forms.Count == 1,
+                "a local file of the format 1 merged with a remote of the format 2 does not remove the remote's marks (the ancestor holding them)",
+                "the local format is what the file holds (none: the format 1), never what this mod reads");
+
             // 2. The machine rewrites the words of a sentence a person had linked: not its call.
             var sentenceKey = "Not enough Star Coins!";
             var personal = Line("Pas assez de [!g*0] !", "A", 4, Links(Link("H")));

@@ -467,6 +467,7 @@ namespace UnityGameTranslator.Core.UI.Panels
                             MainUsername = result.MainUsername,
                             MainMissing = result.MainMissing,
                             MainAbandoned = result.MainAbandoned,
+                            KeepsFormat = result.KeepsFormat,
                             BranchFrozen = result.BranchFrozen,
                             // The lineage's game and this branch's hold (2026-10-05): the button
                             // below is judged on them, as the main panel's is.
@@ -590,7 +591,8 @@ namespace UnityGameTranslator.Core.UI.Panels
                             // and the row came back on the next refresh.
                             AcceptsBranches = result.AcceptsBranches,
                             MainMissing = result.MainMissing,
-                            MainAbandoned = result.MainAbandoned
+                            MainAbandoned = result.MainAbandoned,
+                            KeepsFormat = result.KeepsFormat
                         };
 
                         // Capture for closure

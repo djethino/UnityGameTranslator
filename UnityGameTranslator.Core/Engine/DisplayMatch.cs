@@ -34,9 +34,16 @@ namespace UnityGameTranslator.Core
         private readonly IDictionary<string, TranslationEntry> _store;
         private readonly object _gate = new object();
 
-        public DisplayMatch(IDictionary<string, TranslationEntry> store)
+        public DisplayMatch(IDictionary<string, TranslationEntry> store) : this(store, null) { }
+
+        /// <summary>
+        /// A store met with the lists its file holds (the format 2): the indexes are made ONCE, with them — made first without and again with, a file
+        /// of 100 000 lines would pay for its indexes twice.
+        /// </summary>
+        internal DisplayMatch(IDictionary<string, TranslationEntry> store, Newtonsoft.Json.Linq.JToken lists)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            if (lists != null) _formatTwo = new FormatTwoIndex(_store, lists);
             Rebuild();
         }
 
@@ -47,6 +54,18 @@ namespace UnityGameTranslator.Core
         /// <summary>The indexes of a store, made at the first ask.</summary>
         public static DisplayMatch For(IDictionary<string, TranslationEntry> store)
             => store == null ? null : ByStore.GetValue(store, s => new DisplayMatch(s));
+
+        /// <summary>
+        /// The indexes of a store just loaded, with the lists of its file (null for a file of the format 1: exactly <see cref="For(IDictionary{string, TranslationEntry})"/>).
+        /// A store whose indexes were already made — something asked before the load said so — takes them with <see cref="UseFormatTwo"/>.
+        /// </summary>
+        internal static DisplayMatch For(IDictionary<string, TranslationEntry> store, Newtonsoft.Json.Linq.JToken lists)
+        {
+            if (store == null) return null;
+            var display = ByStore.GetValue(store, s => new DisplayMatch(s, lists));
+            if (lists != null && display.FormatTwo == null) display.UseFormatTwo(lists);
+            return display;
+        }
 
         /// <summary>
         /// The store's lines were replaced as a whole (a file loaded, a merge's result put in): every index is

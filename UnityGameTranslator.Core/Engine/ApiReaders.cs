@@ -337,6 +337,8 @@ namespace UnityGameTranslator.Core
                 // Null on older servers: "unknown", never "the Main is fine"
                 MainMissing = data["main_missing"]?.ToObject<bool?>(),
                 MainAbandoned = data["main_abandoned"]?.ToObject<bool?>(),
+                // The highest format of file the server keeps (additive): absent is « the format 1 », which the socle says (TranslationFormat.ServerKeeps)
+                KeepsFormat = data["format"]?.ToObject<int?>(),
                 // Use ToObject<int?>() to handle explicit JSON null values
                 BranchesCount = data["branches_count"]?.ToObject<int?>() ?? 0,
 
@@ -923,6 +925,8 @@ namespace UnityGameTranslator.Core
                 MainIgnoring = data["main_ignoring"] != null
                     ? data["main_ignoring"].ToObject<bool?>()
                     : previous?.MainIgnoring,
+                // a fact about the SERVER, told by check-uuid and not by a stream: kept from the last check
+                KeepsFormat = data["format"] != null ? data["format"].ToObject<int?>() : previous?.KeepsFormat,
 
                 // Read at the TOP level, because it is a fact about the lineage — told to the
                 // player running somebody else's translation too, who is precisely the person

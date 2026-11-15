@@ -202,6 +202,53 @@ namespace UnityGameTranslator.Core.Checks
             check(index.Problems.Count == 0 && index.Templates.Count == 0, "a file with links and no list has no template and nothing to say", "links are another reading (LinkReading)");
         }
 
+        /// <summary>
+        /// `format2 <file> --sweep`: the file read the way the mod reads it, then ASKED like the game would — every key as the game writes it, every
+        /// key holding a number written with a number, every term's word, the file's lists read by the display — and what answered, rung by rung.
+        /// Nothing is written.
+        /// </summary>
+        private static void Sweep(IDictionary<string, TranslationEntry> store, JObject file)
+        {
+            GC.Collect();
+            long retained0 = GC.GetTotalMemory(true), alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            var load = System.Diagnostics.Stopwatch.StartNew();
+            // as the mod loads a file: the indexes made ONCE, with the file's lists when it has them (TranslatorCore.UseTheListsOfTheFile)
+            var display = new DisplayMatch(store, file["_lists"]);
+            double buildMs = load.Elapsed.TotalMilliseconds;
+            double listsMs = 0;
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            long retained = GC.GetTotalMemory(true) - retained0;
+            Console.WriteLine($"load: the display of {store.Count} lines, with the file's lists, {buildMs:F0} ms; {allocated / 1024} KB allocated, {retained / 1024} KB retained");
+            var lookups = System.Diagnostics.Stopwatch.StartNew();
+            int exactKeys = 0, missedKeys = 0, numbered = 0, numberedHit = 0, terms = 0, termsHit = 0;
+            var rungs = new Dictionary<string, int>();
+            var missed = new List<string>();
+            foreach (var kv in store)
+            {
+                var look = TextGate.Lookup(kv.Key, false, store, false, null, null, display);
+                if (look.Outcome == GateOutcome.Miss) { missedKeys++; if (missed.Count < 6) missed.Add(kv.Key); }
+                else exactKeys++;
+                if (kv.Value.Fields != null && kv.Value.Fields.Term)
+                {
+                    terms++;
+                    if (look.Outcome != GateOutcome.Miss) termsHit++;
+                }
+                if (kv.Key.Contains("[!v*"))
+                {
+                    numbered++;
+                    // the game shows the number, not the slot
+                    string shown = System.Text.RegularExpressions.Regex.Replace(kv.Key, @"\[!v\*\d+\]", "7");
+                    var asked = TextGate.Lookup(shown, false, store, true, null, null, display);
+                    string rung = asked.Outcome == GateOutcome.Miss ? "miss" : asked.Stage.ToString();
+                    rungs[rung] = rungs.TryGetValue(rung, out int n) ? n + 1 : 1;
+                    if (asked.Outcome != GateOutcome.Miss) numberedHit++;
+                }
+            }
+            Console.WriteLine($"asked {store.Count} keys and {numbered} numbered texts in {lookups.Elapsed.TotalMilliseconds:F0} ms; the display holds {GC.GetTotalMemory(true) - retained0 + 0} bytes more than before it was made");
+            Console.WriteLine($"sweep: {exactKeys} of {store.Count} keys answered as the game writes them ({missedKeys} not); {termsHit} of {terms} terms; {numberedHit} of {numbered} keys with a number answered with a number shown — by rung: {string.Join(", ", rungs.Select(r => r.Key + " " + r.Value))}");
+            foreach (string key in missed) Console.WriteLine("  NOT ANSWERED: " + (key.Length > 90 ? key.Substring(0, 90) + "…" : key));
+        }
+
         /// <summary>`format2 <file>`: the index of a real file, said — never written to.</summary>
         internal static int Report(string path, string[] args = null)
         {
@@ -230,6 +277,7 @@ namespace UnityGameTranslator.Core.Checks
             int formAt = args == null ? -1 : Array.IndexOf(args, "--form");
             if (formAt > 0 && formAt + 3 < args.Length)
                 Console.WriteLine($"form of \"{args[formAt + 1]}\" for template {args[formAt + 2]}, slot over \"{args[formAt + 3]}\"{(formAt + 4 < args.Length ? " class " + args[formAt + 4] : "")}: [{index.FormFor(args[formAt + 1], args[formAt + 2], args[formAt + 3], formAt + 4 < args.Length ? args[formAt + 4] : null)}]");
+            if (args != null && Array.IndexOf(args, "--sweep") > 0) Sweep(store, file);
             foreach (string problem in index.Problems.Take(40)) Console.WriteLine("  PROBLEM " + problem);
             if (index.Problems.Count > 40) Console.WriteLine($"  … and {index.Problems.Count - 40} more");
             GC.KeepAlive(file); GC.KeepAlive(store);

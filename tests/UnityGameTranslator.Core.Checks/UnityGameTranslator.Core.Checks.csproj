@@ -173,6 +173,7 @@
     <Compile Include="../../UnityGameTranslator.Core/Engine/TextAdmission.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/AiRefusal.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/BackendHold.cs" />
+    <Compile Include="../../UnityGameTranslator.Core/Engine/TagResidue.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/ConnectionWords.cs" />
     <!--
       The game's lines with number slots, as the pattern rung of the lookup answers them.

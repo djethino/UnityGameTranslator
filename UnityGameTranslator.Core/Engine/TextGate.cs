@@ -36,7 +36,7 @@ namespace UnityGameTranslator.Core
     }
 
     /// <summary>Which rung of the ladder answered. <see cref="None"/> on a miss.</summary>
-    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Expansion, Redress, Token, Composed }
+    public enum GateStage { None, Exact, Normalized, Trimmed, Case, LineBreak, Pattern, Markup, Expansion, Redress, Token, Composed, Residue }
 
     /// <summary>
     /// The gate's answer, with the one thing every caller needs after a miss: the text in the
@@ -286,6 +286,12 @@ namespace UnityGameTranslator.Core
             // every rung, back after.
             if (!isOwnUI && display != null)
             {
+                // The same words with or without an empty element at their edges — the residue of an animation that moved a tag along them
+                // (DisplayMatch.ByResidue): one line, however the game ended it
+                string byResidue = display.ByResidue(normalizedText);
+                if (byResidue != null)
+                    return GateLookup.Found(GateStage.Residue, Restore(byResidue, extractedNumbers, extractedVars, variables), normalizedText);
+
                 string bare = DisplayMatch.WithoutControls(normalizedText, out var held);
                 string byMarkup = DisplayMatch.WithControls(display.ByMarkup(bare), held);
                 if (byMarkup != null)

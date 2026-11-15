@@ -55,7 +55,11 @@ namespace UnityGameTranslator.Core
             {
                 int at = _sortedKeys.BinarySearch(normalizedText, StringComparer.Ordinal);
                 at = at >= 0 ? at + 1 : ~at;
-                return at < _sortedKeys.Count && _sortedKeys[at].StartsWith(normalizedText, StringComparison.Ordinal);
+                // ⚠ Not a key that is only this text and an empty element after it: that is the same text as a reveal ended on it
+                // (TagResidue), not a longer one — held as one, a sentence the player skipped waited for its reveal to be given up
+                for (; at < _sortedKeys.Count && _sortedKeys[at].StartsWith(normalizedText, StringComparison.Ordinal); at++)
+                    if (TagResidue.Core(_sortedKeys[at]) != normalizedText) return true;
+                return false;
             }
         }
     }

@@ -106,6 +106,7 @@ namespace UnityGameTranslator.Core
             ClearCase();
             ClearLineBreak();
             ClearMarkup();
+            ClearResidue();
             ClearComposed();
             ClearTyping();
             ClearRedress();
@@ -121,6 +122,7 @@ namespace UnityGameTranslator.Core
             EnterCase(key);
             EnterLineBreak(key);
             EnterMarkup(key, lifted, tags);
+            EnterResidue(key);
             EnterComposed(key, tags);
             EnterTyping(key);
             EnterRedress(key);

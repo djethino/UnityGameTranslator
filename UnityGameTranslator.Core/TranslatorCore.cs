@@ -6604,15 +6604,6 @@ namespace UnityGameTranslator.Core
             string normalizedKey = NormalizeLineEndings(original);
             string normalizedValue = NormalizeLineEndings(translated ?? "");
 
-            // 🔴 The key is the WORDS of the game, not the residue of an animation: an empty element at the edge of a text a reveal ended on
-            // (`Can you help?<color=#00000000></color>`) is not part of it, and the same sentence skipped by the player has none. Stored
-            // bare, one line answers both ends (DisplayMatch.ByResidue), and the line the file already holds is not made a second time.
-            if (!toModUi && TagResidue.Split(normalizedKey, out _, out string bareKey, out _))
-            {
-                normalizedKey = bareKey;
-                normalizedValue = TagResidue.Core(normalizedValue);
-            }
-
             lock (lockObj)
             {
                 var store = toModUi ? ModUiCache : TranslationCache;

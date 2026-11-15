@@ -7,7 +7,7 @@ namespace UnityGameTranslator.Core.Checks
     /// <summary>
     /// An empty element at the edge of a text — the residue of a reveal that moved a tag along a sentence — is not part of the sentence:
     /// the file holds one line for it, and the game's two ways of ending (the tag left in place, the animation skipped) both answer.
-    /// Read on three sentences a real game wrote, reduced; the keys held both ways, as a file of today and as a file written before.
+    /// Read on three sentences a real game wrote, reduced; the keys held both ways: bare (the pass's) and in their final form (what the mod stores). The stored key is NOT changed: it keeps its markup (typewriting-et-source-des-textes §4 point 5).
     /// </summary>
     internal static class TagResidueChecks
     {
@@ -18,7 +18,6 @@ namespace UnityGameTranslator.Core.Checks
             WhatIsResidue(check);
             BothEndsAnswer(check);
             WhatItDoesNotTouch(check);
-            TheKeyIsStoredBare(check);
         }
 
         private static TranslationEntry Line(string value) => new TranslationEntry { Value = value, Tag = "A" };
@@ -48,12 +47,12 @@ namespace UnityGameTranslator.Core.Checks
             const string S2 = " I also got injured during the earthquake.", F2 = " J'ai aussi été blessé lors du séisme.";
             const string S3 = " Can you get [!v*0] medicine and [!v*1] tools?", F3 = " Peux-tu récupérer [!v*0] médicaments et [!v*1] outils ?";
 
-            // the file as today's mod writes it: the words, bare
+            // a file whose keys are the words of the game, bare (what the pass extracts)
             var bare = new Dictionary<string, TranslationEntry> { [S1] = Line(F1), [S2] = Line(F2), [S3] = Line(F3) };
-            // the file as it was written before: the key as the animation ended, the empty tag after it, in the translation too
+            // a file whose keys are the sentence in its FINAL form, as the animation ended (what the mod stores for a new sentence: the empty tag after it, in the translation too)
             var old = new Dictionary<string, TranslationEntry> { [S1 + Empty] = Line(F1 + Empty), [S2 + Empty] = Line(F2 + Empty), [S3] = Line(F3) };
 
-            foreach (var (name, store) in new[] { ("a bare key", bare), ("a key written with the residue", old) })
+            foreach (var (name, store) in new[] { ("a bare key", bare), ("a key in its final form, with the residue", old) })
             {
                 check(Asked(store, "The earthquake destroyed 2 of the wind tubines." + Empty) == "Le séisme a détruit 2 des éoliennes." + Empty,
                     name + ": the sentence the animation LEFT with its tag is answered, its own tag after the translation", Asked(store, "The earthquake destroyed 2 of the wind tubines." + Empty));
@@ -94,25 +93,6 @@ namespace UnityGameTranslator.Core.Checks
             check(Asked(store, "Can you help?<b>x</b>") == null, "…and an element with something in it", "words are words");
             check(Asked(store, "Go east" + Empty) == null, "other words under the same empty tag are not answered", "the words decide");
             check(Asked(store, "Stay" + Empty) is null or "Stay" + Empty, "a line the file keeps as it is stays as it is (key = value: whatever answers, it shows the text unchanged)", Asked(store, "Stay" + Empty) ?? "miss");
-        }
-
-        private static void TheKeyIsStoredBare(Action<bool, string, string> check)
-        {
-            // TranslatorCore.AddToCache is the one door that creates a line: the residue is taken off the key AND the value there, before the line
-            // is looked for — so the line a file already holds is not made a second time. Read off the source (it cannot be called without a game).
-            string core = FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "TranslatorCore.cs"));
-            if (core == null)
-            {
-                check(true, "TranslatorCore.cs is not beside this repository: AddToCache was not read", "UnityGameTranslator.Core/TranslatorCore.cs");
-                return;
-            }
-            string source = System.IO.File.ReadAllText(core);
-            int at = source.IndexOf("public static void AddToCache(", StringComparison.Ordinal);
-            string body = at < 0 ? "" : source.Substring(at, Math.Min(2600, source.Length - at));
-            int strip = body.IndexOf("TagResidue.Split(normalizedKey", StringComparison.Ordinal);
-            int exists = body.IndexOf("store.ContainsKey(normalizedKey)", StringComparison.Ordinal);
-            check(strip > 0 && exists > strip && body.Contains("normalizedValue = TagResidue.Core(normalizedValue)", StringComparison.Ordinal),
-                "a line is stored under the bare words, the value bare too, before the file is asked whether it holds it", "AddToCache strips the key and the value, then looks");
         }
     }
 }

@@ -35,6 +35,42 @@ namespace UnityGameTranslator.Core
             Rebuild();
         }
 
+        // -- the game's own tokens (`_lists.tokens`, spec/translation-file/tokens.md) -----------------------------
+
+        private static readonly string[] NoTokens = new string[0];
+        // the tokens the file names, the longest first so that `[amountLeft]` is never read as `[amount]` and a rest; and the first characters they can start with
+        private string[] _tokens = NoTokens;
+        private char[] _tokenStarts = new char[0];
+
+        /// <summary>Said whenever the format 2's index is (re)made: the display reads the tokens of the game that file names, and none when it names none.</summary>
+        private void TakeTheGameTokens()
+        {
+            var named = _formatTwo?.Tokens;
+            if (named == null || named.Count == 0) { _tokens = NoTokens; _tokenStarts = new char[0]; return; }
+            var ordered = new List<string>(named);
+            ordered.Sort((a, b) => b.Length != a.Length ? b.Length.CompareTo(a.Length) : string.CompareOrdinal(a, b));
+            _tokens = ordered.ToArray();
+            var starts = new HashSet<char>();
+            foreach (string token in _tokens) starts.Add(token[0]);
+            _tokenStarts = new List<char>(starts).ToArray();
+        }
+
+        /// <summary>A token of the game begins at <paramref name="at"/> of the key; <paramref name="end"/> is where it stops.</summary>
+        private bool TokenAt(string key, int at, out int end)
+        {
+            end = -1;
+            if (_tokens.Length == 0 || Array.IndexOf(_tokenStarts, key[at]) < 0) return false;
+            foreach (string token in _tokens)
+                if (at + token.Length <= key.Length && string.CompareOrdinal(key, at, token, 0, token.Length) == 0) { end = at + token.Length; return true; }
+            return false;
+        }
+
+        /// <summary>
+        /// What a hole is: <c>v</c> a number, <c>T</c> a text the file translates, <c>L</c> a closed slot over a list (the letter of its `[!x*`), or <c>G</c>,
+        /// a token of the game, which is a text of the file's own and carries no `[!`. Read here and nowhere by the shape of the hole's text.
+        /// </summary>
+        private static char KindOf(string hole) => hole.Length > 3 && hole[1] == '!' && hole[3] == '*' ? hole[2] : 'G';
+
         /// <summary>The entries of a list that are lines of the file; null when the file holds no such list.</summary>
         private ClosedSet SetOf(string list)
         {
@@ -46,7 +82,8 @@ namespace UnityGameTranslator.Core
             return _closedSets[list] = new ClosedSet(entries);
         }
 
-        private void ForgetLists(IReadOnlyList<string> keys) { _closedSets.Clear(); _formatTwo?.Rebuild(keys); }
+        // the index reads the file's lists and tokens when it is made again; the display takes the tokens from it right after, before any key is entered
+        private void ForgetLists(IReadOnlyList<string> keys) { _closedSets.Clear(); _formatTwo?.Rebuild(keys); TakeTheGameTokens(); }
 
         /// <summary>A line arrived: when it is an entry of a list, a slot over that list takes it from now on.</summary>
         private void EntryArrived(string key)
@@ -74,7 +111,7 @@ namespace UnityGameTranslator.Core
             var cuts = new Cuts(text);
             for (int i = 0; i < t.Order.Count; i++)
             {
-                if (t.Order[i][2] != 'L') continue;
+                if (KindOf(t.Order[i]) != 'L') continue;
                 ClosedSlotAt(t.Order[i], 0, out _, out string list, out _, out _);
                 var entries = SetOf(list)?.Decompose(text, found.Start[i], found.End[i], cuts.Allow);
                 if (entries == null) return false;
@@ -85,7 +122,7 @@ namespace UnityGameTranslator.Core
             var met = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var hole in HolesOf(translation, outsideTags: false))
             {
-                if (hole.Value[2] != 'L' || filled.ContainsKey(hole.Value)) continue;
+                if (KindOf(hole.Value) != 'L' || filled.ContainsKey(hole.Value)) continue;
                 ClosedSlotAt(hole.Value, 0, out _, out string list, out _, out string agrees);
                 met.TryGetValue(list, out int nth);
                 met[list] = nth + 1;

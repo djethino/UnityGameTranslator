@@ -223,9 +223,13 @@ namespace UnityGameTranslator.Core.Checks
             int exactKeys = 0, missedKeys = 0, numbered = 0, numberedHit = 0, terms = 0, termsHit = 0;
             var rungs = new Dictionary<string, int>();
             var missed = new List<string>();
+            var slowest = new List<(double Ms, int Length, string Key)>();
             foreach (var kv in store)
             {
+                var one = System.Diagnostics.Stopwatch.StartNew();
                 var look = TextGate.Lookup(kv.Key, false, store, false, null, null, display);
+                double took = one.Elapsed.TotalMilliseconds;
+                if (took > 20) slowest.Add((took, kv.Key.Length, kv.Key.Substring(0, Math.Min(60, kv.Key.Length))));
                 if (look.Outcome == GateOutcome.Miss) { missedKeys++; if (missed.Count < 6) missed.Add(kv.Key); }
                 else exactKeys++;
                 if (kv.Value.Fields != null && kv.Value.Fields.Term)
@@ -244,6 +248,36 @@ namespace UnityGameTranslator.Core.Checks
                     if (asked.Outcome != GateOutcome.Miss) numberedHit++;
                 }
             }
+            // the lines that hold a token of the game, as the game shows them once it filled each token: with a number, and with a name
+            var tokens = file["_lists"]?["tokens"] as JArray;
+            if (tokens != null && tokens.Count > 0)
+            {
+                int withToken = 0, byNumber = 0, byName = 0;
+                var tokenTimer = System.Diagnostics.Stopwatch.StartNew();
+                var unanswered = new List<string>();
+                var unnamed = new List<string>();
+                var slowTokens = new List<(double Ms, int Length, string Key)>();
+                foreach (var kv in store)
+                {
+                    if (!tokens.Any(t => kv.Key.Contains((string)t))) continue;
+                    withToken++;
+                    string number = kv.Key, name = kv.Key;
+                    foreach (string token in tokens.Select(t => (string)t).OrderByDescending(t => t.Length)) { number = number.Replace(token, "5"); name = name.Replace(token, "North Harbor"); }
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    if (TextGate.Lookup(number, false, store, true, null, null, display).Outcome != GateOutcome.Miss) byNumber++; else unanswered.Add(number);
+                    double numberMs = timer.Elapsed.TotalMilliseconds; timer.Restart();
+                    if (TextGate.Lookup(name, false, store, true, null, null, display).Outcome != GateOutcome.Miss) byName++; else unnamed.Add(name);
+                    double nameMs = timer.Elapsed.TotalMilliseconds;
+                    if (Math.Max(numberMs, nameMs) > 20) slowTokens.Add((Math.Max(numberMs, nameMs), number.Length, number.Substring(0, Math.Min(70, number.Length))));
+                }
+                Console.WriteLine($"tokens block: {tokenTimer.Elapsed.TotalMilliseconds:F0} ms for {withToken * 2} lookups");
+                Console.WriteLine($"tokens: {withToken} lines hold one; shown with a number {byNumber} answer, shown with a name {byName} answer");
+                foreach (var slow in slowTokens.OrderByDescending(x => x.Ms).Take(4)) Console.WriteLine($"  SLOW TOKEN LINE {slow.Ms:F0} ms, {slow.Length} chars: {slow.Key.Replace((char)10, (char)47)}");
+                Console.WriteLine($"  slow token lines: {slowTokens.Count}");
+                foreach (string line in unnamed.Take(70)) Console.WriteLine("  NOT ANSWERED WITH A NAME: " + (line.Length > 150 ? line.Substring(0, 150) + "…" : line).Replace((char)10, (char)47));
+                foreach (string line in unanswered.Take(70)) Console.WriteLine("  NOT ANSWERED WITH A NUMBER: " + (line.Length > 150 ? line.Substring(0, 150) + "…" : line).Replace((char)10, (char)47));
+            }
+            foreach (var slow in slowest.OrderByDescending(x => x.Ms).Take(4)) Console.WriteLine($"  SLOW {slow.Ms:F0} ms, {slow.Length} chars: {slow.Key.Replace((char)10, (char)47)}");
             Console.WriteLine($"asked {store.Count} keys and {numbered} numbered texts in {lookups.Elapsed.TotalMilliseconds:F0} ms; the display holds {GC.GetTotalMemory(true) - retained0 + 0} bytes more than before it was made");
             Console.WriteLine($"sweep: {exactKeys} of {store.Count} keys answered as the game writes them ({missedKeys} not); {termsHit} of {terms} terms; {numberedHit} of {numbered} keys with a number answered with a number shown — by rung: {string.Join(", ", rungs.Select(r => r.Key + " " + r.Value))}");
             foreach (string key in missed) Console.WriteLine("  NOT ANSWERED: " + (key.Length > 90 ? key.Substring(0, 90) + "…" : key));

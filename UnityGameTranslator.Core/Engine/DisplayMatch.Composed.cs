@@ -605,7 +605,7 @@ namespace UnityGameTranslator.Core
                             for (int k = 0; k < inLine.Count; k++)
                             {
                                 var t = inLine[k];
-                                if (from_i[k] < 0 || !t.OpensOnHole || t.Order[0][2] != 'T' || t.AfterFirstHole == null || t.AfterFirstHole != t.Anchor) continue;
+                                if (from_i[k] < 0 || !t.OpensOnHole || KindOf(t.Order[0]) != 'T' || t.AfterFirstHole == null || t.AfterFirstHole != t.Anchor) continue;
                                 int firstAnchor = from_i[k] - t.Anchor.Length;
                                 // (an anchor farther than a span may reach has no span to settle: not looked at)
                                 if (firstAnchor <= map[i] || firstAnchor > map[lineEnd] || firstAnchor - map[i] > Reach(t, maxHole, n)) continue;

@@ -59,6 +59,18 @@ namespace UnityGameTranslator.Core.Checks
 
             // `dotnet run -- format2 <translations.json>` — what a file of the format 2 says, as the display reads it (FormatTwoIndex):
             // counts, and every problem it names. Read only.
+            // `contenthash <file>...`: each file read the way the mod reads a translation (the entries, then the content hash it sends and compares), said — never written
+            if (args.Length >= 2 && args[0] == "contenthash")
+            {
+                foreach (string path in System.Linq.Enumerable.Skip(args, 1))
+                {
+                    var document = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(path));
+                    var read = TranslationFileEntries.ReadAll(document);
+                    string uuid = (string)document["_uuid"];
+                    Console.WriteLine(LineHashing.ContentHash(read.Entries, new System.Collections.Generic.Dictionary<string, TranslationEntry>(), uuid) + "  " + System.IO.Path.GetFileName(path));
+                }
+                return 0;
+            }
             if (args.Length >= 2 && args[0] == "format2")
                 return FormatTwoIndexChecks.Report(args[1], args);
 
@@ -165,6 +177,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("What a text is refused for, at the door and at the store", TextAdmissionChecks.Run);
             Section("Whether a text may be asked of the backend, and why not", AiRefusalChecks.Run);
             Section("A file of the format 2 is never sent to a server that keeps the format 1", FormatGuardChecks.Run);
+            Section("The game's own tokens: a text the game filled is found again by its key", GameTokenChecks.Run);
             Section("The translation queue, across a whole sequence", TranslationQueueChecks.Run);
             Section("One item through the worker, in order", TranslationWorkerChecks.Run);
             Section("A text asked for and never answered", OwedTextChecks.Run);

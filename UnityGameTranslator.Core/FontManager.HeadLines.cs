@@ -378,16 +378,21 @@ namespace UnityGameTranslator.Core
                 foreach (var copy in family.Copies)
                 {
                     if (!copy.Dynamic || !TypeHelper.IsUnityObjectAlive(copy.Twin) || !TypeHelper.IsUnityObjectAlive(copy.Source)) continue;
-                    var ask = new System.Text.StringBuilder();
-                    foreach (uint code in wanted)
-                    {
-                        if (copy.Has.Contains(code)) continue;
-                        if (code < 0x10000) ask.Append((char)code);
-                        else ask.Append((char)(0xD800 + ((code - 0x10000) >> 10))).Append((char)(0xDC00 + ((code - 0x10000) & 0x3FF)));
-                    }
-                    if (ask.Length == 0) continue;
-                    AskFontFor(copy.Source, type, ask.ToString());
+                    if (wanted.TrueForAll(code => copy.Has.Contains(code))) continue;
+                    // Its lookups read first (a font no text has drawn with yet has none): what the source already holds is not asked again.
                     object lookup = type.GetProperty("characterLookupTable", pub)?.GetValue(copy.Source, null);
+                    var toAsk = LinesLetters.ToAsk(wanted, code => copy.Has.Contains(code), code => LookUp(lookup, code) != null);
+                    if (toAsk.Count > 0)
+                    {
+                        var ask = new System.Text.StringBuilder();
+                        foreach (uint code in toAsk)
+                        {
+                            if (code < 0x10000) ask.Append((char)code);
+                            else ask.Append((char)(0xD800 + ((code - 0x10000) >> 10))).Append((char)(0xDC00 + ((code - 0x10000) & 0x3FF)));
+                        }
+                        AskFontFor(copy.Source, type, ask.ToString());
+                        lookup = type.GetProperty("characterLookupTable", pub)?.GetValue(copy.Source, null);
+                    }
                     bool added = false;
                     foreach (uint code in wanted)
                     {

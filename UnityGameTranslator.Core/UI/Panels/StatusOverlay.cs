@@ -987,7 +987,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             if (_unreachableBox != null) _unreachableBox.Visible = held;
             if (held)
             {
-                _unreachableTitle?.Show(Tr(silent ? TranslatorCore.NoAnswerSentence() : "Cannot reach the translation server"));
+                _unreachableTitle?.Show(Tr(silent ? ConnectionWords.SilentTitle : ConnectionWords.UnreachableTitle));
                 _unreachableCause?.Show(Tr(Connectivity.Explain(silent ? ConnectionProblem.NoAnswer : unreachable) ?? ""));
             }
 

@@ -5359,7 +5359,7 @@ namespace UnityGameTranslator.Core
             string howLong = waited.TotalMinutes >= 1
                 ? $"{waited.TotalMinutes:0.#} min"
                 : $"{waited.TotalSeconds:0.#} s";
-            return $"No answer from the translation server after {howLong}.";
+            return ConnectionWords.SilentNotice(howLong);
         }
 
         /// <summary>

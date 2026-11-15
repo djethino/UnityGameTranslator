@@ -16,6 +16,24 @@ namespace UnityGameTranslator.Core.Checks
             TwoFactsOneState(check);
             TheSequence(check);
             NoSecondCopy(check);
+            TheWordsAreTheSocles(check);
+        }
+
+        private static void TheWordsAreTheSocles(Action<bool, string, string> check)
+        {
+            string path = FormatTwoIndexChecks.Find(System.IO.Path.Combine("common", "spec", "wording.json"));
+            if (path == null)
+            {
+                check(true, "the socle's wording file is not beside this repository: the corner's two titles were not compared", "common/spec/wording.json");
+                return;
+            }
+            var entries = (Newtonsoft.Json.Linq.JObject)Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(path))["entries"];
+            check((string)entries["connection.unreachable_title"]["text"] == ConnectionWords.UnreachableTitle
+                  && (string)entries["connection.silent_title"]["text"] == ConnectionWords.SilentTitle,
+                "the corner says the two facts in the socle's words", "connection.unreachable_title / connection.silent_title");
+            check(ConnectionWords.SilentNotice("5 min") == "No answer from the translation server after 5 min."
+                  && ConnectionWords.SilentNotice("5 min").StartsWith(ConnectionWords.SilentTitle, StringComparison.Ordinal),
+                "…and the notice is the same title with the wait", ConnectionWords.SilentNotice("5 min"));
         }
 
         /// <summary>The worker's loop as TranslatorCore runs it: nothing taken while the hold waits; one line taken and processed otherwise.</summary>

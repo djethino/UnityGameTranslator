@@ -556,6 +556,7 @@ namespace UnityGameTranslator.Core.Checks
             Refuses(check, "an unknown kind", @"{""name"":""X"",""size"":{""width"":400,""height"":200},""body"":[{""kind"":""gauge"",""name"":""G""}],""footer"":[]}", "gauge");
             Refuses(check, "a button without an act", @"{""name"":""X"",""size"":{""width"":400,""height"":200},""body"":[],""footer"":[{""kind"":""button"",""name"":""B"",""text"":""Go""}]}", "asks for no act");
             Refuses(check, "a name used twice", @"{""name"":""X"",""size"":{""width"":400,""height"":200},""body"":[{""kind"":""spacer"",""name"":""A"",""height"":1},{""kind"":""spacer"",""name"":""A"",""height"":1}],""footer"":[]}", "used twice");
+            WrittenSlotsAreSeen(check);
             Refuses(check, "a label with neither text nor bind", @"{""name"":""X"",""size"":{""width"":400,""height"":200},""body"":[{""kind"":""label"",""name"":""L""}],""footer"":[]}", "has a text or a bind");
             Refuses(check, "a slot written into two pieces", @"{""name"":""X"",""size"":{""width"":400,""height"":200},""body"":[{""kind"":""label"",""name"":""A"",""text"":{""bind"":""t""}},{""kind"":""label"",""name"":""B"",""text"":{""bind"":""t""}}],""footer"":[]}", "two pieces");
             Refuses(check, "children under a label", @"{""name"":""X"",""size"":{""width"":400,""height"":200},""body"":[{""kind"":""label"",""name"":""L"",""text"":""x"",""children"":[]}],""footer"":[]}", "holds nothing");
@@ -659,6 +660,11 @@ namespace UnityGameTranslator.Core.Checks
             check(unwritten.Count == 0, $"{who} writes every slot its document declares",
                 unwritten.Count == 0 ? "a slot nothing writes is a blank on the screen" : $"never written: {string.Join(", ", unwritten)}");
 
+            // 🔴 And WRITTEN, not only named (see UnwrittenBinds)
+            var notWritten = UnwrittenBinds(who, source, binds.Select(b => new KeyValuePair<string, string>(b.Key, b.Value.Name)));
+            check(notWritten.Count == 0, $"{who} writes a text into every bound piece, not only names it",
+                notWritten.Count == 0 ? "a handle taken and never written is a blank on the screen" : $"named, never written: {string.Join(", ", notWritten)}");
+
             var neverShown = nodes.Values.Where(n => !n.StartsVisible && !reached.Contains(n.Name)).Select(n => n.Name).ToList();
             check(neverShown.Count == 0, $"{who} reaches every piece that starts hidden",
                 neverShown.Count == 0 ? "a hidden piece nothing shows is a piece that does not exist" : $"never reached: {string.Join(", ", neverShown)}");
@@ -670,6 +676,93 @@ namespace UnityGameTranslator.Core.Checks
             var uninstantiated = doc.Templates.Keys.Where(t => !reached.Contains(t)).ToList();
             check(uninstantiated.Count == 0, $"{who} instantiates every template its document describes",
                 uninstantiated.Count == 0 ? "a template nobody instantiates is dead" : $"never instantiated: {string.Join(", ", uninstantiated)}");
+        }
+
+        /// <summary>
+        /// 🔴 A bound piece is WRITTEN when the code gives it a text — not when the code merely names it. The "every slot is reached" check above is
+        /// satisfied by the node's name alone: a title bound to the code and written by nothing passed every check (2026-11-15), and reads as a
+        /// blank in the game. A piece is written by one of:
+        ///  · <c>Say("slot", …)</c> on the built screen or a row;
+        ///  · its handle, direct (<c>.Label("Node").Show(…)</c>) or taken (<c>x = …Label("Node")</c>, then <c>x.Show(</c> / <c>x.Say(</c> / <c>x.Label =</c>),
+        ///    also through ONE alias (<c>State.Handle = x</c>, then <c>State.Handle.Show(</c>).
+        /// What else writes it is a NAMED tolerance (<see cref="Tolerated"/>): one line with its reason, each held to the source so that the reason
+        /// stays true — never a rule wide enough to close the hole again.
+        /// </summary>
+        private static List<string> UnwrittenBinds(string who, string source, IEnumerable<KeyValuePair<string, string>> binds)
+        {
+            var found = System.Text.RegularExpressions.Regex.Matches(source, @"\.Say\(""([a-zA-Z0-9]+)""");
+            var says = new HashSet<string>(found.Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value), StringComparer.Ordinal);
+            const string write = @"\??\.(?:(?:Show|Say|Text|Set\w*)\b|Label\s*=(?!=))";
+            var unwritten = new List<string>();
+            foreach (var bind in binds)
+            {
+                if (says.Contains(bind.Key)) continue;
+                string node = System.Text.RegularExpressions.Regex.Escape(bind.Value);
+                bool written = System.Text.RegularExpressions.Regex.IsMatch(source, @"\.\w+\(""" + node + @"""\)" + write);
+                foreach (System.Text.RegularExpressions.Match taken in System.Text.RegularExpressions.Regex.Matches(source, @"([\w\.]+)\s*=\s*[^;=]*\.\w+\(""" + node + @"""\)"))
+                {
+                    var holders = new List<string> { taken.Groups[1].Value };
+                    foreach (System.Text.RegularExpressions.Match alias in System.Text.RegularExpressions.Regex.Matches(source, @"([\w\.]+)\s*=\s*" + System.Text.RegularExpressions.Regex.Escape(taken.Groups[1].Value) + @"\s*[,;}]"))
+                        holders.Add(alias.Groups[1].Value);
+                    foreach (var holder in holders)
+                        if (System.Text.RegularExpressions.Regex.IsMatch(source, @"(?<![\w])(?:[\w]+\.)?" + System.Text.RegularExpressions.Regex.Escape(holder) + write)) written = true;
+                }
+                if (!written && Tolerated(who, bind.Key, source)) continue;
+                if (!written) unwritten.Add(bind.Key + " (" + bind.Value + ")");
+            }
+            return unwritten;
+        }
+
+        /// <summary>
+        /// The pieces whose text the code writes by a road the source reading above does not follow — each with the reason, and each held to the
+        /// source (every pattern must match), so that a tolerance outlives only the code that justified it. Read one by one, 2026-11-15.
+        /// </summary>
+        private static bool Tolerated(string who, string slot, string source)
+        {
+            bool All(params string[] patterns) => patterns.All(p => System.Text.RegularExpressions.Regex.IsMatch(source, p));
+            switch (who + ":" + slot)
+            {
+                // InspectorPanel: the four labels of what is under the pointer and what is selected go to ShowTexts, which writes both of a pair
+                case "InspectorPanel.cs:hoverText": return All(@"ShowTexts\([^;]*_hoveredTextLabel", @"sourceLabel\.Show\(");
+                case "InspectorPanel.cs:hoverShown": return All(@"ShowTexts\([^;]*_hoveredShownLabel", @"shownLabel\.Show\(");
+                case "InspectorPanel.cs:selectedText": return All(@"ShowTexts\([^;]*_selectedTextLabel", @"sourceLabel\.Show\(");
+                case "InspectorPanel.cs:selectedShown": return All(@"ShowTexts\([^;]*_selectedShownLabel", @"shownLabel\.Show\(");
+                // OptionsPanel: « why this switch is off » is said only when the switch cannot work (the label starts hidden): SetUpCaptureToggle writes it then
+                case "OptionsPanel.cs:captureKeyboardWhy": return All(@"SetUpCaptureToggle\([^;]*Label\(""CaptureKeyboardWhy""\)", @"why\.Show\(reason\)", @"why\.Visible = true");
+                case "OptionsPanel.cs:captureGameMenusWhy": return All(@"SetUpCaptureToggle\([^;]*Label\(""CaptureGameMenusWhy""\)", @"why\.Show\(reason\)", @"why\.Visible = true");
+                case "OptionsPanel.cs:captureGameClicksWhy": return All(@"SetUpCaptureToggle\([^;]*Label\(""CaptureGameClicksWhy""\)", @"why\.Show\(reason\)", @"why\.Visible = true");
+                case "OptionsPanel.cs:captureMouseAxesWhy": return All(@"SetUpCaptureToggle\([^;]*Label\(""CaptureMouseAxesWhy""\)", @"why\.Show\(reason\)", @"why\.Visible = true");
+                // TranslationParametersPanel: the line under the failed line's field says its problem, or is hidden: EditChecks.Show does both
+                case "TranslationParametersPanel.cs:failInputCheck": return All(@"EditChecks\.Show\(_failInputCheck,");
+                // SectionBarPanel: the four buttons are handed to SectionBar.Dress, which writes their label (Name for a section, Folded for the fold mark)
+                case "SectionBarPanel.cs:translation": return All(@"SectionBar\.Dress\([^;]*_translationBtn", @"_bar\.Name\(0,");
+                case "SectionBarPanel.cs:tools": return All(@"SectionBar\.Dress\([^;]*_toolsBtn", @"_bar\.Name\(1,");
+                case "SectionBarPanel.cs:options": return All(@"SectionBar\.Dress\([^;]*_optionsBtn", @"_bar\.Name\(2,");
+                case "SectionBarPanel.cs:fold": return All(@"SectionBar\.Dress\([^;]*Button\(""FoldBtn""\)", @"_bar\.Folded =");
+                default: return false;
+            }
+        }
+
+        /// <summary>The control itself, on invented sources: a handle taken and never written is caught; the roads that write are not.</summary>
+        private static void WrittenSlotsAreSeen(Action<bool, string, string> check)
+        {
+            string Said(string source, params string[] pairs)
+            {
+                var binds = new List<KeyValuePair<string, string>>();
+                for (int i = 0; i < pairs.Length; i += 2) binds.Add(new KeyValuePair<string, string>(pairs[i], pairs[i + 1]));
+                return string.Join(",", UnwrittenBinds("Invented.cs", source, binds));
+            }
+            check(Said(@"_title = _screen.Label(""TitleLabel""); _other = _screen.Label(""Other""); _other.Show(x);", "title", "TitleLabel", "other", "Other") == "title (TitleLabel)",
+                "a handle taken and never written is caught", "the blank title that passed every check");
+            check(Said(@"_screen.Say(""title"", x);", "title", "TitleLabel") == ""
+                  && Said(@"_t = _screen.Label(""TitleLabel""); _t?.Show(x);", "title", "TitleLabel") == ""
+                  && Said(@"_screen.Label(""TitleLabel"").Say(x);", "title", "TitleLabel") == ""
+                  && Said(@"_b = _screen.Button(""Go""); _b.Label = ""Go"";", "go", "Go") == "",
+                "…and each way of writing it is not: Say on the screen, Show / Say on the handle, a button's Label", "four roads");
+            check(Said(@"var l = row.Label(""Preview""); var state = new S { PreviewLabel = l, }; state.PreviewLabel.Show(x);", "preview", "Preview") == "",
+                "…a handle kept in a record and written from there is followed once", "State.Handle = x, then State.Handle.Show");
+            check(Said(@"_b = _screen.Button(""Go""); if (_b.Showing) { }", "go", "Go") == "go (Go)",
+                "…and a property that only starts with the same letters is not a write", "Showing is not Show");
         }
 
         private static void Refuses(Action<bool, string, string> check, string what, string json, string expectedWord)

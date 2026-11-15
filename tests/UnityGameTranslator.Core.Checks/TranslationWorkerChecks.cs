@@ -40,7 +40,6 @@ namespace UnityGameTranslator.Core.Checks
             public string Answer;
             public bool RateLimited;
             public bool Unreachable { get; set; }
-            public bool Silent { get; set; }
             public readonly List<string> Calls = new List<string>();
             public readonly List<string> Said = new List<string>();
 

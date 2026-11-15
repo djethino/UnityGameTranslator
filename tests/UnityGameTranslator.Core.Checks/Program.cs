@@ -181,7 +181,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("The game's own tokens: a text the game filled is found again by its key", GameTokenChecks.Run);
             Section("The translation queue, across a whole sequence", TranslationQueueChecks.Run);
             Section("One item through the worker, in order", TranslationWorkerChecks.Run);
-            Section("A server that says nothing in time: the queue is held, the line kept", BackendHoldChecks.Run);
+            Section("A server that does not answer: held when unreachable, asked again when silent", BackendHoldChecks.Run);
             Section("A text asked for and never answered", OwedTextChecks.Run);
             Section("A retry counter, and when it is not there", RetryCountChecks.Run);
             Section("A thread the mod starts, on each runtime", WorkerThreadChecks.Run);

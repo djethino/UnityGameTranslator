@@ -101,9 +101,9 @@ namespace UnityGameTranslator.Core.Checks
 
             string queueing = BodyOf(core, "public static bool QueueForTranslation(string text, object component = null, bool isOwnUI = false)");
             check(queueing != null
-                  && queueing.Contains("_hold.Silent && (_queue.Count > 0 || isTranslating)", StringComparison.Ordinal),
-                "🔴 while it is silent, nothing joins a queue that already holds the line put back",
-                "letting all of them through is a queue of work nobody will get, one notice each; the line kept is the one tried when an event lifts the hold (BackendHoldChecks), and what the screen still owes is asked again once the server answers");
+                  && queueing.Contains("!_hold.Admits(_queue.Count, isTranslating)", StringComparison.Ordinal),
+                "🔴 while it is silent, exactly one text is let through",
+                "refusing all of them is a deadlock — nothing would ever ask again, so nothing would ever answer; letting all of them through is a queue of work nobody will get, one notice each (BackendHold.Admits, BackendHoldChecks)");
         }
 
         /// <summary>The body of a method, by counting braces from its signature.</summary>

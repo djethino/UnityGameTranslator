@@ -10,6 +10,9 @@ namespace UnityGameTranslator.Core
         public const string UnreachableTitle = "Cannot reach the translation server";
         public const string SilentTitle = "No answer from the translation server";
 
+        /// <summary>Said under the silent title: the server is asked again by itself, nothing for the player to do.</summary>
+        public const string WillTryAgain = "It will try again.";
+
         /// <summary>The notice when the silence begins: the title, with the wait the client allowed.</summary>
         public static string SilentNotice(string howLong) => SilentTitle + " after " + howLong + ".";
     }

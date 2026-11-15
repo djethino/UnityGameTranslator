@@ -988,7 +988,9 @@ namespace UnityGameTranslator.Core.UI.Panels
             if (held)
             {
                 _unreachableTitle?.Show(Tr(silent ? ConnectionWords.SilentTitle : ConnectionWords.UnreachableTitle));
-                _unreachableCause?.Show(Tr(Connectivity.Explain(silent ? ConnectionProblem.NoAnswer : unreachable) ?? ""));
+                // A silent server is asked again by itself (BackendHold): the line under the title says so. An unreachable one waits for an event.
+                string cause = Connectivity.Explain(silent ? ConnectionProblem.NoAnswer : unreachable) ?? "";
+                _unreachableCause?.Show(Tr(silent ? cause + " " + ConnectionWords.WillTryAgain : cause));
             }
 
             bool showAI = aiEnabled && !held && (queueCount > 0 || isTranslating);

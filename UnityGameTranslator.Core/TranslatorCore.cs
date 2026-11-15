@@ -5417,7 +5417,9 @@ namespace UnityGameTranslator.Core
                 _unreachable = Connectivity.Classify(agg);
                 return null;
             }
-            catch (AggregateException agg) when (agg.GetBaseException() is TaskCanceledException)
+            // No answer in time, however the runtime says it: our client's cancellation, or the runtime's own deadline as a WebException
+            // (what the socle names NoAnswer, Connectivity.Classify) — ONE silence, ONE door.
+            catch (AggregateException agg) when (Connectivity.Classify(agg) == ConnectionProblem.NoAnswer)
             {
                 if (_backendSilent) return null;
                 _backendSilent = true;

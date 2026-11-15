@@ -50,6 +50,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatComesBackIsRead(check);
             ARedirectIsNotFollowedWhenRefused(check);
             NoAnswerEndsCancelled(check);
+            TheClientKeepsTheTime(check);
             ARefusedConnectionIsNamed(check);
         }
 
@@ -254,6 +255,30 @@ namespace UnityGameTranslator.Core.Checks
             var error = Catch(() => client.GetAsync(server.Url("/slow")).GetAwaiter().GetResult());
             check(error is TaskCanceledException, "no answer in time ends as a cancelled task",
                 error?.GetType().Name ?? "no exception — TranslatorCore.SendForTranslation reads exactly this as a silent server");
+        }
+
+        // The client's deadline is the ONLY clock: HttpWebRequest has its own (100 s) that cut every request short, whatever timeout_ms said
+        private static void TheClientKeepsTheTime(Action<bool, string, string> check)
+        {
+            var seen = new List<bool>();
+            var client = new HttpClient(new Spy(request => seen.Add(WebRequestTransport.HasClientDeadline(request)))) { Timeout = TimeSpan.FromMinutes(5) };
+            Catch(() => client.GetAsync("http://127.0.0.1:1/").GetAwaiter().GetResult());
+            var unlimited = new HttpClient(new Spy(request => seen.Add(WebRequestTransport.HasClientDeadline(request)))) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+            Catch(() => unlimited.GetAsync("http://127.0.0.1:1/").GetAwaiter().GetResult());
+            check(seen.Count == 2 && seen[0] && !seen[1],
+                "a client with a time limit tells the transport it keeps the time, one without limit does not",
+                string.Join(",", seen) + " — the transport then lets the runtime's own 100 s clock go, which ended five-minute requests at 100 s");
+        }
+
+        private sealed class Spy : HttpMessageHandler
+        {
+            private readonly Action<HttpRequestMessage> _look;
+            public Spy(Action<HttpRequestMessage> look) { _look = look; }
+            protected internal override System.Threading.Tasks.Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+            {
+                _look(request);
+                throw new HttpRequestException("spy");
+            }
         }
 
         private static void ARefusedConnectionIsNamed(Action<bool, string, string> check)

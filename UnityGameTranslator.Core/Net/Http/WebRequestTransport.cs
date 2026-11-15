@@ -59,6 +59,10 @@ namespace UnityGameTranslator.Net.Http
 			"If-Modified-Since", "Proxy-Connection", "Range", "Referer", "Transfer-Encoding", "User-Agent",
 		};
 
+		/// <summary>Whether the client that sends this request ends it itself when its time runs out (<see cref="HttpClient.DeadlineKey"/>).</summary>
+		internal static bool HasClientDeadline (HttpRequestMessage request)
+			=> request.Properties.ContainsKey (HttpClient.DeadlineKey);
+
 		public IHttpConnection Open (HttpClientHandler settings)
 		{
 			return new Connection (settings, "HttpClientHandler" + Interlocked.Increment (ref groupCounter));
@@ -110,6 +114,13 @@ namespace UnityGameTranslator.Net.Http
 				// followed. Where they are not — the site's client — the body still streams, which is
 				// what lets a large upload be bounded piece by piece (ApiClient.StallGuardHandler).
 				wr.AllowWriteStreamBuffering = settings.AllowAutoRedirect;
+
+				// UGT: the client's own deadline is the only one. HttpWebRequest has a second clock of its own (Timeout, 100 s) that
+				// ended every request at 100 s whatever the client was told (timeout_ms 300000 in a game's config.json, five expiries
+				// 100 s apart), and ended it as a WebException instead of the cancellation the callers read as "no answer in time".
+				// A client that waits without limit keeps the runtime's default, as before.
+				if (HasClientDeadline (request))
+					wr.Timeout = System.Threading.Timeout.Infinite;
 
 				wr.ConnectionGroupName = connectionGroupName;
 				wr.Method = request.Method.Method;

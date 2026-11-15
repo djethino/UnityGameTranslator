@@ -67,6 +67,11 @@ Android/Mac/« platform not supported » ; types de valeurs `CacheControl`, `Con
 
    Et : le `catch` d'annulation reconnaît le jeton du mod (`when (cancellationToken.IsCancellationRequested)`)
    au lieu du statut `RequestCanceled`.
+9. `HttpClient` + `WebRequestTransport` — un seul réveil : quand le client a un délai (`Timeout` fini), il
+   le dit sur la requête (`DeadlineKey`) et le transport met `HttpWebRequest.Timeout` à `Infinite`.
+   Sans cela `HttpWebRequest` coupait à 100 s quel que soit `timeout_ms`, en `WebException` au lieu de
+   l'annulation que `TranslatorCore.SendForTranslation` lit comme « pas de réponse à temps ». Un client
+   sans limite (flux SSE, envois gardés par morceaux) garde le défaut du runtime.
 
 ⚠ Ces membres internes PASSERAIENT sous Mono (notre DLL porte `[module: UnverifiableCode]`, voir
 `Shared/IgnoresAccessChecks*.cs`) : on ne s'appuie volontairement ni sur ce contournement, ni sur des

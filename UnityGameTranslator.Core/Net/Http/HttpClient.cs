@@ -39,6 +39,12 @@ namespace UnityGameTranslator.Net.Http
 	{
 		static readonly TimeSpan TimeoutDefault = TimeSpan.FromSeconds (100);
 
+		/// <summary>
+		/// UGT: the request property that tells the transport the client keeps the time: its own token ends the request when
+		/// <see cref="Timeout"/> runs out. Absent when the client waits without limit.
+		/// </summary>
+		internal const string DeadlineKey = "UGT.Net.Http.Deadline";
+
 		Uri base_address;
 		CancellationTokenSource cts;
 		bool disposed;
@@ -188,6 +194,8 @@ namespace UnityGameTranslator.Net.Http
 		{
 			using (var lcts = CancellationTokenSource.CreateLinkedTokenSource (cts.Token, cancellationToken)) {
 				lcts.CancelAfter (timeout);
+				if (timeout != System.Threading.Timeout.InfiniteTimeSpan)
+					request.Properties [DeadlineKey] = timeout;
 
 				var task = base.SendAsync (request, lcts.Token);
 				if (task == null)

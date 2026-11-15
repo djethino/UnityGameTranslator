@@ -4589,7 +4589,8 @@ namespace UnityGameTranslator.Core
             }
             lock (lockObj)
             {
-                if (!TranslationCache.ContainsKey(write.Key)) return EditorSave.Not("Not saved. This term no longer exists.");
+                // a term the window MADE is a key the file may not hold yet; one it OPENED must still be there
+                if (!write.IsNew && !TranslationCache.ContainsKey(write.Key)) return EditorSave.Not("Not saved. This term no longer exists.");
                 var writing = LineWriter.Term(write, WriterWorld());
                 if (writing.Refused != null)
                 {

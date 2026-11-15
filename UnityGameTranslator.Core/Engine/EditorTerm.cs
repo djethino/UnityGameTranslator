@@ -106,6 +106,40 @@ namespace UnityGameTranslator.Core
             return new EditorTerm(draft.Value, line.Value, file, lists ?? new KeyValuePair<string, IReadOnlyList<string>>[0]);
         }
 
+        /// <summary>
+        /// What a selection of words in a text's KEY can do (<see cref="SelectionAction.For"/>: open the term the words are, make one of
+        /// them, or nothing). Null when nothing, the file is of the format 1, or it names no line of this file: a path that ends in a refusal
+        /// is never offered. <paramref name="terms"/> is the file's term index, built once by the caller.
+        /// </summary>
+        public static SelectionChoice? ChoiceFor(string words, LineWorld world, TermIndex terms)
+        {
+            if (world == null) return null;
+            return SelectionAction.For(words, key => world.EntryOf(key), world.File().Format, terms);
+        }
+
+        /// <summary>
+        /// The window of a term that does not exist yet, from the words selected in a key. When the file already holds a line under that key it
+        /// BECOMES the term (its translation proposed as the word); otherwise the key is new and the word starts as what was selected in the
+        /// translation (<paramref name="selectedTranslation"/>, may be empty). Null when the selection offers no new term.
+        /// </summary>
+        public static EditorTerm OpenNew(string words, string selectedTranslation, LineWorld world, TermIndex terms,
+                                         IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> lists)
+        {
+            var choice = ChoiceFor(words, world, terms);
+            if (!choice.HasValue || choice.Value.Action != SelectionAction.NewTerm) return null;
+            var existing = choice.Value.Existing;
+            var draft = TermEdit.OpenNew(choice.Value.Key, selectedTranslation, existing);
+            var original = existing ?? new TranslationLine { Value = string.Empty, Tag = "H", Term = true };
+
+            var file = new List<KeyValuePair<string, TranslationLine>>(world.Lines.Count);
+            foreach (var entry in world.Lines)
+                if (entry.Value != null) file.Add(new KeyValuePair<string, TranslationLine>(entry.Key, entry.Value.ToLine()));
+            return new EditorTerm(draft, original, file, lists ?? new KeyValuePair<string, IReadOnlyList<string>>[0]);
+        }
+
+        /// <summary>The term is made by this window (a key that was not one), not opened: Apply creates or turns a line into a term.</summary>
+        public bool IsNew => Draft.IsNew;
+
         // ── What the person does ──────────────────────────────────────────────────────────────
 
         public void SetWord(string text) { Draft = TermEdit.SetWord(Draft, text); _effect = null; _warned = false; }

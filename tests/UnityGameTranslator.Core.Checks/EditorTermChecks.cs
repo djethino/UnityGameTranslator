@@ -22,6 +22,7 @@ namespace UnityGameTranslator.Core.Checks
             WhatItCosts(check);
             WhatTheFailuresTabSays(check);
             WhatTagAPersonsSaveTakes(check);
+            WhatANewTermDoes(check);
         }
 
         private static TranslationEntry Line(string value, string tag, LineFields fields = null)
@@ -197,6 +198,53 @@ namespace UnityGameTranslator.Core.Checks
             var inTemplate = Open("Star Coin", template);
             check(inTemplate != null && !inTemplate.CanRemove("f1") && inTemplate.NoteOf("f1").Text.Contains(EditorTermWords.FormInTemplate),
                 "a form the term's own use of a template names cannot be removed either", EditorTermWords.FormInTemplate);
+        }
+
+        private static TermIndex TermsOf(Dictionary<string, TranslationEntry> lines)
+            => TermIndex.Build(lines.Where(kv => kv.Value.Fields != null && kv.Value.Fields.Term).Select(kv => new KeyValuePair<string, TranslationLine>(kv.Key, kv.Value.ToLine())).ToList());
+
+        /// <summary>What a selection in a key offers, and what making a term of it writes (the socle's rule, asked through the window).</summary>
+        private static void WhatANewTermDoes(Action<bool, string, string> check)
+        {
+            var lines = Coins();
+            var world = new LineWorld { Lines = lines };
+            var terms = TermsOf(lines);
+            string Offer(string words) { var c = EditorTerm.ChoiceFor(words, world, terms); return c.HasValue ? c.Value.Action + ":" + c.Value.Key : "-"; }
+
+            check(Offer("Star Coin") == "open-term:Star Coin" && Offer("star Coin") == "open-term:Star Coin",
+                "words that are a term, or its citation with the first letter in the other case, open that term", Offer("Star Coin") + " / " + Offer("star Coin"));
+            check(Offer("  Play ") == "new-term:Play" && Offer("Brand new") == "new-term:Brand new",
+                "words of a plain text, or of a text the file does not hold, can become a term", Offer("  Play ") + " / " + Offer("Brand new"));
+            check(Offer("Not enough Star Coins!") == "-" && Offer("Hit [!v*0]") == "-" && Offer("") == "-",
+                "a text that cites terms, a key with a marker and empty words offer nothing: no path that ends in a refusal", Offer("Not enough Star Coins!") + " / " + Offer("Hit [!v*0]"));
+            var oldFile = new LineWorld { Lines = new Dictionary<string, TranslationEntry> { ["Play"] = Line("Jouer", "A") } };
+            check(!EditorTerm.ChoiceFor("Play", oldFile, null).HasValue, "a file of the format 1 offers nothing", "no term in a format 1 file");
+
+            // a line the file holds BECOMES the term: its translation is the word, nothing is created twice
+            var becomes = EditorTerm.OpenNew("Play", null, world, terms, NoLists);
+            check(becomes != null && becomes.IsNew && becomes.Draft.Becomes && becomes.Draft.Word == "Jouer" && becomes.Count == 1 && becomes.CanApply,
+                "a text the file holds becomes the term with its translation as the word: making it one is the single act waiting", becomes?.Draft.Word + " / " + becomes?.Count);
+            becomes.SetWord("Jouer (verbe)");
+            var write = becomes.Write();
+            check(becomes.CanApply && write.HasValue && write.Value.IsNew && write.Value.Key == "Play" && write.Value.Line.Term,
+                "…and Apply writes that line as a term", write.HasValue ? write.Value.Key + " term=" + write.Value.Line.Term : "no write");
+            var writing = LineWriter.Term(write.Value, world);
+            check(writing.Refused == null, "…the file accepts it", writing.RefusedWords);
+            LineWriter.Apply(lines, "Play", writing, write.Value.Tag, () => 1);
+            check(lines["Play"].Fields != null && lines["Play"].Fields.Term && lines["Play"].Value == "Jouer (verbe)" && lines.Count == 4,
+                "…the same line, not a second one, now a term", lines["Play"].Value + " / " + lines.Count + " lines");
+
+            // a key the file does not hold: the word starts as what was selected in the translation, Apply creates the line
+            var fresh = EditorTerm.OpenNew("Brand new", "Neuf", world, terms, NoLists);
+            check(fresh != null && fresh.Draft.Word == "Neuf" && !fresh.Draft.Becomes && fresh.CanApply,
+                "a key the file does not hold starts from the words selected in the translation, and can be applied at once", fresh?.Draft.Word);
+            var freshWrite = fresh.Write();
+            var freshWriting = LineWriter.Term(freshWrite.Value, world);
+            LineWriter.Apply(lines, "Brand new", freshWriting, freshWrite.Value.Tag, () => 2);
+            check(freshWriting.Refused == null && lines.ContainsKey("Brand new") && lines["Brand new"].Fields != null && lines["Brand new"].Fields.Term && lines["Brand new"].Value == "Neuf",
+                "…and Apply creates the term", freshWriting.RefusedWords);
+            check(EditorTerm.OpenNew("Star Coin", null, world, terms, NoLists) == null && EditorTerm.OpenNew("Not enough Star Coins!", null, world, terms, NoLists) == null,
+                "a new term is never opened on a term, nor on a text that cites terms", "the selection decides");
         }
 
         private static void WhatApplyWrites(Action<bool, string, string> check)

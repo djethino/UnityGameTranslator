@@ -5258,8 +5258,14 @@ namespace UnityGameTranslator.Core
             return TimeSpan.FromMilliseconds(ms);
         }
 
-        /// <summary>Said once, and again only after an answer has come back.</summary>
-        private static volatile bool _backendSilent;
+        /// <summary>
+        /// Why the worker takes nothing: the server cannot be reached, or it was reached and said nothing in time — two facts, one state
+        /// (Engine/BackendHold). Read by the worker, the corner and the door that queues a text.
+        /// </summary>
+        private static readonly BackendHold _hold = new BackendHold();
+
+        /// <summary>The request in the worker's hand ran out of time (this thread's last one): the line goes back, whole.</summary>
+        [ThreadStatic] private static bool _silentThisTime;
 
         // What the server answered on this thread's last chat request, when it answered with an
         // error (the status and its message); null when it translated, or never answered.
@@ -5268,44 +5274,33 @@ namespace UnityGameTranslator.Core
         // Whether a line the server answered with an error is to blame, or the server (NoteServerError).
         private static readonly ServerErrorBlame _serverErrors = new ServerErrorBlame();
 
-        /// <summary>
-        /// Why the translation server cannot be reached, or <see cref="ConnectionProblem.None"/>:
-        /// the request never left the machine (a firewall, no network, a refused port).
-        ///
-        /// 🔴 **A state, and the queue is HELD while it lasts** (2026-09-23, the user: "block the
-        /// queue — trying or showing Translating is pointless"). Such a request fails at once, so
-        /// letting the worker go on emptied two thousand lines in seconds, each one lost, under a
-        /// "Translating…" that was never true. Nothing is taken from the queue while this is set,
-        /// the corner notification says it in place of the queue status, and one line is tried
-        /// again only when <see cref="TryBackendAgain"/> is called by an event that can have
-        /// changed the answer: a scene loaded, settings saved, a connection test that worked.
-        ///
-        /// ⚠ **No timer**, per the rule of this project: nothing says when a firewall is lifted,
-        /// and a request per tick would hammer a server that is merely down.
-        /// ⚠ **Not <see cref="_backendSilent"/>**: that one is a slow server, paced by the timeout.
-        /// </summary>
-        private static volatile ConnectionProblem _unreachable = ConnectionProblem.None;
-
-        /// <summary>
-        /// Raised by an event that makes a new try worthwhile; lowered only when the worker has
-        /// actually taken a line to try — never before it knows it will act.
-        /// </summary>
-        private static volatile bool _reachAgain;
-
         /// <summary>Why the translation server cannot be reached; None while it can.</summary>
-        public static ConnectionProblem BackendUnreachable => _unreachable;
+        public static ConnectionProblem BackendUnreachable => _hold.Unreachable;
 
         /// <summary>No answer came in time from the translation server, and none since.</summary>
-        public static bool BackendSilent => _backendSilent;
+        public static bool BackendSilent => _hold.Silent;
 
         /// <summary>
-        /// Something happened that can have made the server reachable again: let the worker try one
-        /// line. Does nothing while it is reachable.
+        /// The translation server holds the queue, for either of its two reasons (<see cref="BackendUnreachable"/>, <see cref="BackendSilent"/>).
+        ///
+        /// 🔴 **A state, and the queue is HELD while it lasts** (2026-09-23, the user: "block the queue — trying or showing Translating is
+        /// pointless"). Unreachable: such a request fails at once, so letting the worker go on emptied two thousand lines in seconds, each
+        /// one lost. Silent (2026-11-15): each try costs the whole wait, so a line asked again at once is the same wait again. In both,
+        /// nothing is taken from the queue, the line that met it is put back whole, the corner says which fact it is in place of the queue
+        /// status, and one line is tried again only when <see cref="TryBackendAgain"/> is called by an event that can have changed the
+        /// answer: a scene loaded, settings saved, a connection test that worked.
+        ///
+        /// ⚠ **No timer**, per the rule of this project: nothing says when a firewall is lifted or a model is free, and a try per
+        /// <c>timeout_ms</c> would be a retry loop whose period has another name. The wait of a try is the request itself.
+        /// ⚠ **Two reasons, not one dressed as the other**: a slow server is not an absent one, and the words say so.
         /// </summary>
-        public static void TryBackendAgain()
-        {
-            if (_unreachable != ConnectionProblem.None) _reachAgain = true;
-        }
+        internal static BackendHold Hold => _hold;
+
+        /// <summary>
+        /// Something happened that can have made the server answer again: let the worker try one
+        /// line. Does nothing while nothing holds.
+        /// </summary>
+        public static void TryBackendAgain() => _hold.TryAgain();
 
         /// <summary>
         /// The server just answered a request of the player's own — a connection test, a model list
@@ -5315,10 +5310,8 @@ namespace UnityGameTranslator.Core
         /// </summary>
         public static void BackendAnswered()
         {
-            _reachAgain = false;
-            if (_unreachable == ConnectionProblem.None) return;
-            _unreachable = ConnectionProblem.None;
-            Adapter?.LogInfo("[Translation] The translation server answered a test: the queue resumes.");
+            if (_hold.Answered())
+                Adapter?.LogInfo("[Translation] The translation server answered a test: the queue resumes.");
         }
 
         /// <summary>The whole text of the item in the worker's hand, or null.</summary>
@@ -5351,9 +5344,22 @@ namespace UnityGameTranslator.Core
 
             // Nothing is being asked while the server is silent, and everything on screen is owed
             // the moment it answers again.
-            if (_backendSilent) return true;
+            if (_hold.Silent) return true;
 
             return string.Equals(_inFlightText, text, StringComparison.Ordinal) || _queue.Holds(text);
+        }
+
+        /// <summary>
+        /// What is said when the translation server was reached and said nothing in time — the notice, and the corner's title while the
+        /// queue is held: the same words, with the wait the client allowed (<c>timeout_ms</c>).
+        /// </summary>
+        public static string NoAnswerSentence()
+        {
+            TimeSpan waited = httpClient?.Timeout ?? TimeSpan.FromMilliseconds(ModConfig.DefaultTimeoutMs);
+            string howLong = waited.TotalMinutes >= 1
+                ? $"{waited.TotalMinutes:0.#} min"
+                : $"{waited.TotalSeconds:0.#} s";
+            return $"No answer from the translation server after {howLong}.";
         }
 
         /// <summary>
@@ -5369,17 +5375,10 @@ namespace UnityGameTranslator.Core
         /// than one and buries everything else. The flag is cleared by an answer rather than by a
         /// delay: what is being reported is a state, not an instant.
         ///
-        /// 🔴 **And the line IS lost, until the scene changes.** Written first as "the scanner meets
-        /// it again on its next round", which is false and worth stating plainly: the scanner
-        /// records the component as handled the moment the text has been QUEUED — `UpdateSeenText`
-        /// and `processedTextHashes` are set in the branch where nothing was applied — so the next
-        /// round answers SAME-HASH and the component is never looked at again. The item itself was
-        /// taken out of both queue containers by `Take`, and only a rate limit puts one back.
-        ///
-        /// So a silence costs that line for the rest of the scene. What to do about it is a
-        /// decision, not an oversight — see TODO: the queue is not a durable store, the SCREEN is,
-        /// and reconciling from it means not marking a component done until its text was actually
-        /// handled.
+        /// 🔴 **The line that met the silence is not lost** (2026-11-15). The worker puts the SAME item back and the queue is held
+        /// (<see cref="Hold"/>) until an event asks for a try — a scene, saved settings, a test that worked — so the line is tried once more
+        /// then, and not by a clock. What the queue does not hold, the screen owes: <see cref="StillOwed"/> keeps a component whose text is
+        /// not answered out of the scanner's "handled" set, so a line asked while the server is silent is asked again once it answers.
         /// </summary>
         private static HttpResponseMessage SendForTranslation(HttpRequestMessage request)
         {
@@ -5387,12 +5386,8 @@ namespace UnityGameTranslator.Core
             try
             {
                 var response = httpClient.SendAsync(request, abandon).Result;
-                _backendSilent = false;
-                if (_unreachable != ConnectionProblem.None)
-                {
-                    _unreachable = ConnectionProblem.None;
+                if (_hold.Answered())
                     Adapter?.LogInfo("[Translation] The translation server answers again: the queue resumes.");
-                }
                 return response;
             }
             // Cut on purpose: who answers changed while this line was being asked (AbandonRequestInFlight).
@@ -5405,33 +5400,29 @@ namespace UnityGameTranslator.Core
             }
             // Never reached: a firewall, no network, an address that does not resolve. Nothing
             // left the machine, so there is no answer to wait for — only a cause to name, and a
-            // queue to hold (see _unreachable). Before this branch it surfaced from each backend as
+            // queue to hold (see Hold). Before this branch it surfaced from each backend as
             // the wrapper's own sentence, "One or more errors occurred.", and the queue ran dry.
             catch (AggregateException agg) when (Connectivity.Explain(agg) != null
                                                  && Connectivity.Classify(agg) != ConnectionProblem.NoAnswer)
             {
                 // Logged when the state begins, not at every try: the corner says it meanwhile.
-                if (_unreachable == ConnectionProblem.None)
+                if (_hold.NoteUnreachable(Connectivity.Classify(agg)))
                     Adapter?.LogWarning($"[Translation] Cannot reach {request.RequestUri?.Host}: {Connectivity.ForLog(agg)} "
                                         + "The queue is held until a scene loads or the settings are saved.");
-                _unreachable = Connectivity.Classify(agg);
                 return null;
             }
             // No answer in time, however the runtime says it: our client's cancellation, or the runtime's own deadline as a WebException
             // (what the socle names NoAnswer, Connectivity.Classify) — ONE silence, ONE door.
             catch (AggregateException agg) when (Connectivity.Classify(agg) == ConnectionProblem.NoAnswer)
             {
-                if (_backendSilent) return null;
-                _backendSilent = true;
+                // The worker puts this line back whatever was said before; the NOTICE is said once, when the silence begins.
+                _silentThisTime = true;
+                if (!_hold.NoteSilent()) return null;
 
-                TimeSpan waited = httpClient.Timeout;
-                string howLong = waited.TotalMinutes >= 1
-                    ? $"{waited.TotalMinutes:0.#} min"
-                    : $"{waited.TotalSeconds:0.#} s";
-                string message = $"No answer from the translation server after {howLong}.";
+                string message = NoAnswerSentence();
 
-                Adapter?.LogWarning($"[AI] {message} The line is left as it is and will be asked for again. "
-                                    + "If the model is simply slow, raise timeout_ms in config.json.");
+                Adapter?.LogWarning($"[AI] {message} The queue is held, the line kept: it is tried again when a scene loads, the settings are saved "
+                                    + "or a connection test works. If the model is simply slow, raise timeout_ms in config.json.");
                 // The interface, told from the worker's thread: its failure is ours, and said.
                 try { Host?.Warn(message); } catch (Exception e) { Faults.Say("Backend silent: Host.Warn", e); }
                 return null;
@@ -5903,9 +5894,9 @@ namespace UnityGameTranslator.Core
                 }
 
                 // The server cannot be reached: the queue is HELD. Nothing is taken until an event
-                // makes one more try worthwhile (see _unreachable) — trying anyway fails at once and
+                // makes one more try worthwhile (see Hold) — trying anyway fails at once and
                 // loses the line.
-                if (_unreachable != ConnectionProblem.None && !_reachAgain)
+                if (_hold.Waits)
                 {
                     for (int i = 0; i < 10 && !ShuttingDown; i++)
                         Thread.Sleep(10);
@@ -5923,7 +5914,7 @@ namespace UnityGameTranslator.Core
                 queued = _queue.Take();
 
                 // Lowered by the work: a line is in hand, so the try asked for is happening.
-                if (queued != null) _reachAgain = false;
+                if (queued != null) _hold.LineTaken();
                 if (queued != null)
                 {
                     textToTranslate = queued.Text;
@@ -6829,14 +6820,15 @@ namespace UnityGameTranslator.Core
             if (why != AiRefusal.None) return false;
 
             // 🔴 The server has stopped answering. Nothing new goes in — a queue filling behind a
-            // dead server is work nobody will get, and every entry would carry its own notice — but
-            // ONE at a time is let through, and that one IS the probe: it succeeds and everything
-            // resumes, or it runs out of time and we are no worse off.
+            // dead server is work nobody will get, and every entry would carry its own notice. The
+            // line that met the silence is in the queue, put back whole, and it is the one tried
+            // when an EVENT asks for a try (TryBackendAgain): it is answered and everything resumes,
+            // or it holds the queue again.
             //
-            // ⚠ No timer anywhere. The cadence of the retry is the ceiling itself, and what lifts
-            // the state is an ANSWER. Refusing everything instead would be a deadlock: nothing
-            // would ever ask again, so nothing would ever answer.
-            if (_backendSilent && (_queue.Count > 0 || isTranslating))
+            // ⚠ No timer anywhere, and no retry loop whose period is the ceiling: the worker takes
+            // nothing while the state holds (BackendHold.Waits), so nothing is asked until something
+            // happens that can have changed the answer.
+            if (_hold.Silent && (_queue.Count > 0 || isTranslating))
                 return false;
 
             _queue.Submit(text, component, isOwnUI, out bool isNew, out int queueSize);
@@ -6948,6 +6940,8 @@ namespace UnityGameTranslator.Core
                 // (AbandonRequestInFlight) — and not at all once translation is switched off.
                 do
                 {
+                    // Said by the request itself (SendForTranslation), for THIS asking only
+                    _silentThisTime = false;
                     answer = LineTranslation.IsTranslationService(Config.translation_backend)
                         ? TranslateWithAPI(normalized)
                         : TranslateWithAI(normalized, ownUi);   // LLM backend (default)
@@ -6985,7 +6979,9 @@ namespace UnityGameTranslator.Core
                 });
             }
 
-            public bool Unreachable => _unreachable != ConnectionProblem.None;
+            public bool Unreachable => _hold.Unreachable != ConnectionProblem.None;
+
+            public bool Silent => _silentThisTime;
 
             public void Backoff(float seconds)
             {

@@ -24,6 +24,13 @@ namespace UnityGameTranslator.Core
         /// </summary>
         bool Unreachable { get; }
 
+        /// <summary>
+        /// Whether the request just made ran out of time: the server was reached and said nothing. Asked after a null answer, like
+        /// <see cref="Unreachable"/> and as its own fact — a slow server is not an absent one — but with the same consequence: the line
+        /// goes back whole and the host holds the queue until an event makes a new try worthwhile.
+        /// </summary>
+        bool Silent { get; }
+
         /// <summary>Write one line into the cache of the side it belongs to (AddToCache).</summary>
         void Store(string key, string value, string tag);
 
@@ -91,6 +98,8 @@ namespace UnityGameTranslator.Core
         RateLimited,
         /// <summary>The backend could not be reached: the SAME item was put back, the queue is held.</summary>
         Unreachable,
+        /// <summary>The backend was reached and said nothing in time: the SAME item was put back, the queue is held.</summary>
+        Silent,
         /// <summary>The backend answered nothing, and it was not a rate limit.</summary>
         NoAnswer,
         /// <summary>The answer invented a placeholder the source does not have: discarded, nothing stored.</summary>
@@ -125,7 +134,7 @@ namespace UnityGameTranslator.Core
     /// | capture-only | are we collecting rather than translating? | <see cref="WorkerOutcome.Captured"/> / <see cref="WorkerOutcome.NotCaptured"/> — no backend, ever |
     /// | refused earlier | did this text fail its placeholders this session? | <see cref="WorkerOutcome.RefusedEarlier"/> |
     /// | strict source | strict on, and no letter of the line in the source's script? | answered with the skip marker, no backend — on to filing |
-    /// | backend | the one call | <see cref="WorkerOutcome.RateLimited"/> (same item back, back off) / <see cref="WorkerOutcome.Unreachable"/> (same item back, queue held) / <see cref="WorkerOutcome.NoAnswer"/> |
+    /// | backend | the one call | <see cref="WorkerOutcome.RateLimited"/> (same item back, back off) / <see cref="WorkerOutcome.Unreachable"/> (same item back, queue held) / <see cref="WorkerOutcome.Silent"/> (same item back, queue held — a different fact) / <see cref="WorkerOutcome.NoAnswer"/> |
     /// | invented | did the answer make up a placeholder? | <see cref="WorkerOutcome.Invented"/> — nothing stored, nothing shown |
     /// | current | was the translation replaced while we waited? | <see cref="WorkerOutcome.Stale"/> — dropped |
     /// | filing | what becomes of the answer, from its origin (<see cref="Answers.Store"/>)? | stored under the key shape, or nowhere |
@@ -271,6 +280,14 @@ namespace UnityGameTranslator.Core
             {
                 ctx.Queue.PutBack(item);
                 return WorkerOutcome.Unreachable;
+            }
+
+            // No answer in time: the same, and for the same reason — a line asked again at once would wait the whole time again, and one
+            // dropped here is a line the screen no longer knows it owes. The host holds the queue; an event lifts it (TryBackendAgain).
+            if (translation == null && host.Silent)
+            {
+                ctx.Queue.PutBack(item);
+                return WorkerOutcome.Silent;
             }
 
             // Given up this session, just now: the elements it came from are the one thing the

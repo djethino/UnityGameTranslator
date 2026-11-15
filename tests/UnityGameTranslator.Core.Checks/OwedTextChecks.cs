@@ -95,15 +95,15 @@ namespace UnityGameTranslator.Core.Checks
                 "waiting and in flight both count as owed",
                 "the queue forgets an item at dequeue, so asking it alone writes off every text being translated right now");
 
-            check(owed != null && owed.Contains("if (_backendSilent) return true;", StringComparison.Ordinal),
+            check(owed != null && owed.Contains("if (_hold.Silent) return true;", StringComparison.Ordinal),
                 "and so does everything on screen while the server is silent",
                 "nothing is being asked then, so nothing may be written off — that is what brings the screen back when it answers again");
 
             string queueing = BodyOf(core, "public static bool QueueForTranslation(string text, object component = null, bool isOwnUI = false)");
             check(queueing != null
-                  && queueing.Contains("_backendSilent && (_queue.Count > 0 || isTranslating)", StringComparison.Ordinal),
-                "🔴 while it is silent, exactly one text is let through",
-                "refusing all of them is a deadlock — nothing would ever ask again, so nothing would ever answer; letting all of them through is a queue of work nobody will get, one notice each");
+                  && queueing.Contains("_hold.Silent && (_queue.Count > 0 || isTranslating)", StringComparison.Ordinal),
+                "🔴 while it is silent, nothing joins a queue that already holds the line put back",
+                "letting all of them through is a queue of work nobody will get, one notice each; the line kept is the one tried when an event lifts the hold (BackendHoldChecks), and what the screen still owes is asked again once the server answers");
         }
 
         /// <summary>The body of a method, by counting braces from its signature.</summary>

@@ -48,7 +48,7 @@ namespace UnityGameTranslator.Core
     ///
     /// The refusals that depend on the TEXT alone are <see cref="TextAdmission"/>'s (one rule for every engine and the replay); the ones that
     /// depend on the mod's state are asked first, in the order the door always asked them (switched off, then the language, then offline).
-    /// The server being silent is NOT a refusal here: one request is let through as the probe, and a button is not greyed for it.
+    /// The server being silent is NOT a refusal here: the line goes in the queue, which is held until an event lifts it (BackendHold), and a button is not greyed for it.
     /// Pure by contract (linked by Core.Checks).
     /// </summary>
     public static class AiAsk

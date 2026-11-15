@@ -93,6 +93,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         /// <summary>The problem put away with Dismiss, by its words: a different one shows again.</summary>
         private string _fileDismissedFor;
         private LabelHandle _unreachableCause;
+        private LabelHandle _unreachableTitle;
 
         // Lines the AI gave up on this session: the fact, and the way to the Failures tab
         private Host _failuresBox;
@@ -319,7 +320,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         {
             bool aiEnabled = TranslatorCore.Config.IsTranslationEnabled;
             bool live = aiEnabled && (TranslatorCore.QueueCount > 0 || TranslatorCore.IsTranslating
-                                      || TranslatorCore.BackendUnreachable != ConnectionProblem.None)
+                                      || TranslatorCore.Hold.Holds)
                         || FontJobs.Current().Count > 0;
             if (live || ShowsWindowFont()) return true;
             if (panelsOpen) return false;
@@ -487,6 +488,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             _fileTitle = _screen.Label("FileTitle");
             _fileCause = _screen.Label("FileCause");
             _unreachableCause = _screen.Label("UnreachableCause");
+            _unreachableTitle = _screen.Label("UnreachableLabel");
 
             _fontBox = _screen.Host("FontConversionBox");
             _fontLabel = _screen.Label("FontConversionLabel");
@@ -977,12 +979,19 @@ namespace UnityGameTranslator.Core.UI.Panels
             // 🔴 The server cannot be reached: the queue is held, so this box speaks INSTEAD of the
             // queue status — "Translating…" beside a held queue is the lie the user saw (2026-09-23).
             // It stays until an answer comes back or Ignore pauses live translation.
+            // The same box, for either of the two facts that hold it — and each says which it is: a server that cannot be reached, or one
+            // that was reached and said nothing in time (a slow model, a busy server). Never one dressed as the other.
             var unreachable = aiEnabled ? TranslatorCore.BackendUnreachable : ConnectionProblem.None;
-            if (_unreachableBox != null) _unreachableBox.Visible = unreachable != ConnectionProblem.None;
-            if (unreachable != ConnectionProblem.None)
-                _unreachableCause?.Show(Tr(Connectivity.Explain(unreachable) ?? ""));
+            bool silent = aiEnabled && unreachable == ConnectionProblem.None && TranslatorCore.BackendSilent;
+            bool held = unreachable != ConnectionProblem.None || silent;
+            if (_unreachableBox != null) _unreachableBox.Visible = held;
+            if (held)
+            {
+                _unreachableTitle?.Show(Tr(silent ? TranslatorCore.NoAnswerSentence() : "Cannot reach the translation server"));
+                _unreachableCause?.Show(Tr(Connectivity.Explain(silent ? ConnectionProblem.NoAnswer : unreachable) ?? ""));
+            }
 
-            bool showAI = aiEnabled && unreachable == ConnectionProblem.None && (queueCount > 0 || isTranslating);
+            bool showAI = aiEnabled && !held && (queueCount > 0 || isTranslating);
 
             if (showAI && _aiBox != null)
             {

@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Core.TextShaping;
 
 namespace UnityGameTranslator.Core.UI.Components
@@ -8,9 +9,10 @@ namespace UnityGameTranslator.Core.UI.Components
     /// the click is said before the click: the button greys and the line under the field says
     /// which token, how many times.
     ///
-    /// ⚠ Two things, in this order. The first is known from the KEY alone, before a character
+    /// ⚠ Three things, in this order. The first is known from the KEY alone, before a character
     /// is typed: a key in the RTL pipeline's presentation forms is its own display output read
-    /// back, and nothing typed against it can ever be saved (D8). The second is the text's:
+    /// back, and nothing typed against it can ever be saved (D8). The second: a line that holds a
+    /// translation emptied (<see cref="LineEditing.EmptiesALine"/>). The third is the text's:
     /// a placeholder dropped or doubled, judged by <see cref="TranslatorCore.ValidateEditedPlaceholders"/>.
     /// </summary>
     public static class EditChecks
@@ -37,6 +39,9 @@ namespace UnityGameTranslator.Core.UI.Components
         public static string Problem(string key, string field)
         {
             if (RtlText.ContainsPresentationForms(key)) return DisplayShapedKey;
+            // 🔴 A line that holds a translation is never saved empty — in any editor (decided by the user, 2026-11-22). Save was
+            // already greyed on an empty field, in silence; the row now says why, in the site's words (LineEditing.EmptyLineRefused).
+            if (LineEditing.EmptiesALine(TranslatorCore.GetTranslationShown(key), field)) return LineEditing.EmptyLineRefused;
             return TranslatorCore.ValidateEditedPlaceholders(key, field ?? "");
         }
 

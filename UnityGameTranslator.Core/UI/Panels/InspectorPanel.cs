@@ -1344,8 +1344,8 @@ namespace UnityGameTranslator.Core.UI.Panels
                 // Save before anything is typed; the write door in TranslatorCore refuses it too.
                 if (TextShaping.RtlText.ContainsPresentationForms(capturedKey)) return;
 
-                // Who wrote what is being saved — the socle's one rule (LineEditing.TagOfWords): an AI proposal kept as it came is A (H would
-                // claim a review nobody performed; the tag drives the quality score, the A → V gesture and what the community sees), anything
+                // Who wrote what is being saved — the socle's one rule (LineEditing.TagOfWords): an AI proposal kept as it came is V (she saw
+                // the machine's words and accepted them, what the A → V gesture records; the tag drives the quality score), anything
                 // else a person wrote is H, and a line the mod's own (M) or skipped (S) stays what it is, as every save of the site keeps them.
                 string tag = LineEditing.TagOfWords(TranslatorCore.GetTranslationTag(capturedKey), newValue, rowState.AiProposal);
 

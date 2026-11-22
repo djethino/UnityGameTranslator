@@ -130,15 +130,15 @@ namespace UnityGameTranslator.Core.Checks
             check(pressed.EffectPending && pressed.Count == 2 && pressed.Write().Value.Value == "Jeton" && pressed.CanApply,
                 "Apply (N) and its write are the window's own, current while the effect is still « … »", "TermEdit.Count / Write read the draft, not the effect");
 
-            // the AI's word: a proposal is the window's word and nothing is written until Apply; kept as it came it is the machine's, retouched the person's
+            // the AI's word: a proposal is the window's word and nothing is written until Apply; kept as it came it is validated (V), retouched the person's
             var ai = Open("Star Coin", lines);
             ai.ProposeWord("Jeton d'etoile");
-            check(lines["Star Coin"].Value == "Pièce d'étoile" && ai.Count == 1 && ai.CanApply && ai.Write().Value.Tag == "A" && ai.Write().Value.ValueChanged,
-                "the AI's word is the window's word, the file is untouched, and kept as it came it is written A", "TermEdit.ProposeWord, LineEditing.TagOfWords");
+            check(lines["Star Coin"].Value == "Pièce d'étoile" && ai.Count == 1 && ai.CanApply && ai.Write().Value.Tag == "V" && ai.Write().Value.ValueChanged,
+                "the AI's word is the window's word, the file is untouched, and kept as it came it is written V", "TermEdit.ProposeWord, LineEditing.TagOfWords");
             ai.SetWord("Jeton d'etoile!");
             bool retouched = ai.Write().Value.Tag == "H";
             ai.SetWord("Jeton d'etoile");
-            check(retouched && ai.Write().Value.Tag == "A", "retouched it is the person's (H); typed back to the proposal it is the machine's again", "the tag follows the words");
+            check(retouched && ai.Write().Value.Tag == "V", "retouched it is the person's (H); typed back to the proposal it is the machine's again, validated (V)", "the tag follows the words");
             var aiForm = Open("Star Coin", lines);
             aiForm.SetForm("f2", "de la pièce d'étoile !");
             check(aiForm.Write().Value.Tag == "V", "a form changed beside an unchanged word keeps the line's own tag", "TermWrite.Tag");
@@ -295,12 +295,19 @@ namespace UnityGameTranslator.Core.Checks
         // Who wrote what a person saves: the socle's ONE rule, read by the row of a sentence, the Failures tab and the term zone.
         private static void WhatTagAPersonsSaveTakes(Action<bool, string, string> check)
         {
-            check(LineEditing.TagOfWords("A", "Bonjour", "Bonjour") == "A", "an AI proposal kept as it came is written A", "TagOfWords");
+            check(LineEditing.TagOfWords("A", "Bonjour", "Bonjour") == "V", "an AI proposal kept as it came is written V: seen and accepted", "TagOfWords");
             check(LineEditing.TagOfWords("A", "Bonjour!", "Bonjour") == "H", "retouched, it is the person's: H", "TagOfWords");
             check(LineEditing.TagOfWords("S", "Bonjour", null) == "S" && LineEditing.TagOfWords("M", "Bonjour", null) == "M",
                 "a line the mod's own (M) or skipped (S), retouched by a person, stays what it is", "as every save of the site keeps them");
             check(LineEditing.TagOfWords(null, "Bonjour", null) == "H" && LineEditing.TagOfWords("V", "Bonjour", null) == "H", "any other line a person writes is H", "TagAfterPerson");
             check(LineEditing.TagOfWords("S", "Bonjour", "Bonjour") == "S", "a skipped line stays skipped even when the words are the proposal", "stored M and S win");
+
+            // A line that holds a translation is never saved empty (decided by the user for every editor, 2026-11-22); the row says why
+            check(LineEditing.EmptiesALine("Bonjour", "") && !LineEditing.EmptiesALine("", "") && !LineEditing.EmptiesALine(null, "") && !LineEditing.EmptiesALine("Bonjour", "Salut"),
+                "emptying a translated line is refused; an empty line left empty, or no line, is not a change", "LineEditing.EmptiesALine");
+            string checksFile = FormatTwoIndexChecks.Find(System.IO.Path.Combine("UnityGameTranslator.Core", "UI", "Components", "EditChecks.cs"));
+            check(checksFile != null && System.IO.File.ReadAllText(checksFile).Contains("LineEditing.EmptyLineRefused"),
+                "the row says the refusal in the site's words, under the field, while Save is greyed", "EditChecks.Problem");
 
             foreach (var panel in new[] { "InspectorPanel.cs", "TranslationParametersPanel.cs" })
             {

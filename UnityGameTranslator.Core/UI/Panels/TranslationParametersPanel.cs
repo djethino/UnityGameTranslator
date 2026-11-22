@@ -1067,7 +1067,7 @@ namespace UnityGameTranslator.Core.UI.Panels
 
             // The write door settles the line (Failures.Remove inside it).
             // A refusal stays on the screen it was asked on, said in the line under the field: the failure is not settled.
-            // The tag is the socle's one rule: the AI's proposal kept as it came is A, what a person wrote H (LineEditing.TagOfWords)
+            // The tag is the socle's one rule: the AI's proposal kept as it came is V, what a person wrote H (LineEditing.TagOfWords)
             string tag = LineEditing.TagOfWords(TranslatorCore.GetTranslationTag(_failure.Key), value, _aiProposal);
             string notSaved = TranslatorCore.SetTranslationFromEditor(_failure.Key, value, tag);
             if (notSaved != null)

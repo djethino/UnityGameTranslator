@@ -304,6 +304,7 @@ namespace UnityGameTranslator.Core
             {
                 Success = true,
                 Game = ReadLineageGame(data["game"]),
+                FileUuid = data["file_uuid"]?.Value<string>(),
                 FileHash = serverHash,
                 LineCount = data["line_count"]?.Value<int>() ?? 0,
                 VoteCount = data["vote_count"]?.Value<int>() ?? 0,

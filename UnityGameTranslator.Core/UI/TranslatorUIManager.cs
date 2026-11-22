@@ -2410,6 +2410,9 @@ namespace UnityGameTranslator.Core.UI
                 var origin = result.Origin;
                 var etag = result.ETag;
                 var lineageGame = result.Game;
+                var heldUuid = TranslatorCore.FileUuid;
+                var anotherLineage = result.IsAnotherLineage(heldUuid);
+                var rowUuid = result.FileUuid;
 
                 RunOnMainThread(() =>
                 {
@@ -2428,6 +2431,20 @@ namespace UnityGameTranslator.Core.UI
                     if (!success) { SyncCheckFailed(); return; }
 
                     SyncCheckSucceeded();
+
+                    // 🔴 The row this file names is ANOTHER translation on this server (2026-11-22): the file came from another
+                    // server — self-hosting, a test copy — or the row became a fork. Nothing it says is this file's state: no
+                    // update, no conflict, no Sync offered to merge somebody else's work into this game. Exactly what a file the
+                    // server does not hold gets: no server state at all.
+                    if (anotherLineage)
+                    {
+                        if (DiagnosticOnce.First("public-check-another-lineage", siteId + "|" + rowUuid))
+                            TranslatorCore.LogWarning($"[Sync] Translation #{siteId} on this server is another lineage than this file ({rowUuid}, file {heldUuid}): not this file's state, nothing is offered");
+                        TranslatorCore.ServerState = null;
+                        _publicCheckETag = null;
+                        MainPanel?.RefreshUI();
+                        return;
+                    }
 
                     _publicCheckETag = etag;
                     _publicCheckETagSiteId = siteId;

@@ -27,6 +27,13 @@ namespace UnityGameTranslator.Core.Checks
     {
         public static void Run(Action<bool, string, string> check)
         {
+            // A row number means something only on the server that gave it: a check answered for another lineage is not the file's state
+            var row = new TranslationCheckResult { FileUuid = "aaaa-1" };
+            check(row.IsAnotherLineage("bbbb-2") && !row.IsAnotherLineage("aaaa-1")
+                  && !new TranslationCheckResult().IsAnotherLineage("bbbb-2") && !row.IsAnotherLineage(null),
+                "a check whose file_uuid differs from the file's _uuid is another lineage; an older site that says nothing is not",
+                "TranslationCheckResult.IsAnotherLineage");
+
             string casesPath = Find("common", "spec", "api-v1", "cases.json");
             check(casesPath != null, "the contract's cases are found",
                 "this check reads them; without them, it proves nothing");
@@ -152,6 +159,7 @@ namespace UnityGameTranslator.Core.Checks
                     d["HasUpdate"] = r.HasUpdate;
                     d["NotModified"] = r.NotModified;
                     d["FileHash"] = r.FileHash;
+                    d["FileUuid"] = r.FileUuid;
                     d["LineCount"] = r.LineCount;
                     d["VoteCount"] = r.VoteCount;
                     d["Uploader"] = r.Uploader;

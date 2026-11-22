@@ -193,6 +193,19 @@ namespace UnityGameTranslator.Core
 
         /// <summary>The game the translation is filed under (`game`), to anybody holding it. Null on an older site.</summary>
         public LineageGame Game { get; set; }
+
+        /// <summary>The lineage of the row (`file_uuid`). Null on an older site, which then reads as "unknown", never as "another".</summary>
+        public string FileUuid { get; set; }
+
+        /// <summary>
+        /// Is this row ANOTHER lineage than the file held? A row number only means something on the server that gave it: a file
+        /// moved to another server (self-hosting, a test copy) or a row converted into a fork answers for a different translation.
+        /// Such an answer is not "this translation moved" — nothing it says may be taken as the file's own state (2026-11-22).
+        /// False when either side does not say.
+        /// </summary>
+        public bool IsAnotherLineage(string heldUuid) =>
+            !string.IsNullOrEmpty(FileUuid) && !string.IsNullOrEmpty(heldUuid) && !string.Equals(FileUuid, heldUuid, System.StringComparison.Ordinal);
+
         public bool HasUpdate { get; set; }
         public string FileHash { get; set; }
         public int LineCount { get; set; }

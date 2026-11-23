@@ -112,6 +112,9 @@ namespace UnityGameTranslator.Core.UI.Panels
         /// </summary>
         private LabelHandle _aiLocalityLabel;
 
+        /// <summary>Above the keys of Google and DeepL: what a paid service costs, in the one sentence every product says (<see cref="Endpoints.OnlineCost"/>).</summary>
+        private LabelHandle _apiCostLabel;
+
         // Translation API section (contains provider dropdown + Google/DeepL sub-sections)
         private Host _translationApiSection;
         private SearchableDropdown _providerDropdown;
@@ -495,6 +498,8 @@ namespace UnityGameTranslator.Core.UI.Panels
             _aiUrlInput = _screen.Field("AIUrl");
             _aiTestStatusLabel = _screen.Label("TestStatus");
             _aiLocalityLabel = _screen.Label("Locality");
+            _apiCostLabel = _screen.Label("ApiCost");
+            _apiCostLabel.Show(Endpoints.OnlineCost);
             _aiApiKeyInput = _screen.Field("AIApiKey");
             _modelDropdown = _screen.Dropdown("ModelDropdown");
             _gameContextInput = _screen.Field("ContextInput");

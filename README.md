@@ -21,6 +21,8 @@ A mod that players install into any Unity game to play it in their language — 
 
 ### Translation Engine
 - **Runtime translation** — text is translated as you encounter it in-game
+- **Or prepared before you play** — [UGT Manager](https://github.com/djethino/unitygametranslator-manager)'s Smart reads the game's files and prepares a whole translation with an AI model, or improves one that exists (one word per name, linked sentences, lines with a slot); the mod reads the result like any translation
+- **New lines stay linked** — a line translated in game is linked to the names the file already knows, so it shows the word chosen for each
 - **Multiple backends** — community downloads only, free local AI, or online services with your own key (OpenAI-compatible providers, Google Translate, DeepL)
 - **Instant cache hits** — cached translations apply synchronously with zero latency
 - **Number normalization** — "Kill 5 enemies" and "Kill 10 enemies" share the same translation
@@ -159,6 +161,9 @@ and Bazzite (allow it to run as a program, then open it), the `.tar.gz` for macO
 Apple Silicon, `osx-x64` for Intel). Pick your game in the list and press
 **Install**: the mod loader and the matching build of this mod are set up for you.
 It never replaces a mod loader that is already there, and it refuses games that ship an anti-cheat.
+It can also prepare a translation before you play, from the game's files (Smart), so the mod has
+less to translate while you play. A Smart pass with a local model can take hours; online AI
+services bill every request, and the cost is yours.
 
 On Linux and macOS it also does the part a mod loader needs there — see
 [Linux and SteamOS](#linux-and-steamos) and [macOS](#macos). If you want to control every file,

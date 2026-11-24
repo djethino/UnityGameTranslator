@@ -165,15 +165,19 @@ namespace UnityGameTranslator.Core
         /// what the line held beside them stays — its term data (mark, forms, uses, classes, oracle), the refused entries, and
         /// the links a person set whose exact words are found ONCE in the new text. The machine finds the others itself, in the
         /// text, from what the SOURCE cites (a link is known, never guessed); a person's link not found again is lost and named.
+        /// <paramref name="previous"/> null: the FIRST translation of a line the game just showed — the same finding, nothing to keep.
         /// </summary>
         public static LineWriting Retranslated(string key, TranslationEntry previous, string newText, TermIndex terms, LineWorld world)
         {
             var writing = new LineWriting { Value = newText, Fields = previous?.Fields, Changed = true };
 
-            // Nothing of the format 2 on the line, nothing to find: the text is the model's, as it was.
-            if (previous == null || previous.Fields == null) return Check(key, writing, "A", previous, world, byMachine: true);
+            // Nothing of the format 2 on the line and no term in the file, nothing to find: the text is the model's, as it was. A line with
+            // no field in a file that HAS terms — a new line the game just showed, a line captured before the file had terms — gets the links
+            // its source cites (analyse/smart-optimisation-conception.md §4.1: the file must not lose its links between two Manager passes).
+            if ((previous == null || previous.Fields == null) && (terms == null || terms.Count == 0))
+                return Check(key, writing, "A", previous, world, byMachine: true);
 
-            var found = LinkFinding.Find(terms, newText, key, previous.ToLine());
+            var found = LinkFinding.Find(terms, newText, key, previous?.ToLine());
             if (found.Problem != null)
             {
                 writing.Refused = found.Problem;
@@ -182,7 +186,7 @@ namespace UnityGameTranslator.Core
             }
 
             writing.Value = found.V;
-            writing.Fields = previous.Fields.WithLinks(found.Links);
+            writing.Fields = (previous?.Fields ?? LineFields.None).WithLinks(found.Links != null && found.Links.Count > 0 ? found.Links : null);
             if (writing.Fields.IsEmpty) writing.Fields = null;
             writing.LinksLost = found.NotFound;
             return Check(key, writing, "A", previous, world, byMachine: true);

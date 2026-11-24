@@ -6647,6 +6647,21 @@ namespace UnityGameTranslator.Core
                     Index = toModUi ? (long?)null : NextOrderIndex()
                 };
 
+                // A machine line of the game in a file that has terms is linked to the terms its source cites, as a retranslation is
+                // (Engine/LineWriter.Retranslated): the file keeps its links between two passes of the Manager. One trie walk over the
+                // text (Common.LinkFinding); free for a file with no term (`_termKeys` is kept by event, nothing is built).
+                if (!toModUi && entry.Tag == "A" && _termKeys.Count > 0)
+                {
+                    var linked = LineWriter.Retranslated(normalizedKey, null, normalizedValue, Terms(), WriterWorld());
+                    if (linked.Refused == null)
+                    {
+                        entry.Value = linked.Value;
+                        entry.Fields = linked.Fields;
+                    }
+                    else if (DiagnosticOnce.First("AddToCache.links", normalizedKey + "\u0001" + linked.Refused))
+                        LogInfo($"[Links] '{(normalizedKey.Length > 40 ? normalizedKey.Substring(0, 40) + "…" : normalizedKey)}' stored without links: {linked.RefusedWords}");
+                }
+
                 // Asked BEFORE the line lands: this is the last instant at which the translation
                 // has no line, and a target language that settles "on the first line" has to be
                 // settled by the first line rather than by the second.
@@ -6670,8 +6685,8 @@ namespace UnityGameTranslator.Core
                     Store.NoteLocalEdit(normalizedKey, entry);
                 }
 
-                // Into the reverse index of the side this entry belongs to, never the other's.
-                IndexTranslatedValue(normalizedKey, entry.Value, toModUi);
+                // Into the reverse index of the side this entry belongs to, never the other's — what the screen shows (a linked line's words hold markers).
+                IndexTranslatedValue(normalizedKey, entry.ShownOrValue, toModUi);
 
                 // Note: No longer clearing lastSeenText here.
                 // OnTranslationComplete updates tracked components directly.

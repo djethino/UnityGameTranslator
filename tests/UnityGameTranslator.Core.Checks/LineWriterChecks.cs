@@ -347,6 +347,19 @@ namespace UnityGameTranslator.Core.Checks
             var lost = LineWriter.Retranslated("Collect the Star Coin.", collect, "Prenez la monnaie.", index, world);
             check(lost.Refused == null && lost.Value == "Prenez la monnaie." && lost.LinksLost.Count == 1 && lost.LinksLost[0].To == "Star Coin",
                 "a link a person set whose words are not found again is lost, and named", "said, never dropped in silence");
+
+            // The FIRST translation of a line the game just showed (no line before): linked to what its source cites, in a file that has terms.
+            var fresh = LineWriter.Retranslated("Buy a Star Coin", null, "Achetez une pièce d'étoile", index, world);
+            check(fresh.Refused == null && fresh.Value == "Achetez une [!g*0]" && fresh.Fields != null && fresh.Fields.Links.Count == 1
+                  && fresh.Fields.Links[0].To == "Star Coin" && fresh.Fields.Links[0].By == "A" && !fresh.Fields.Term,
+                "a new line of the machine is linked to the term its source cites, as a retranslation is",
+                "a line translated while playing came in bare: the file lost its links between two optimisations");
+            var freshNone = LineWriter.Retranslated("Buy a Star Coin", null, "Achetez de la monnaie", index, world);
+            check(freshNone.Refused == null && freshNone.Value == "Achetez de la monnaie" && freshNone.Fields == null,
+                "…and stays bare when the term is not written in its words", "a link is known, never guessed");
+            var noTerms = LineWriter.Retranslated("Buy a Star Coin", null, "Achetez une pièce d'étoile", TermIndex.Build(new KeyValuePair<string, TranslationLine>[0]), world);
+            check(noTerms.Refused == null && noTerms.Value == "Achetez une pièce d'étoile" && noTerms.Fields == null,
+                "a file with no term: the new line is the model's words, as before", "nothing of the format 2 is added to a file of the format 1");
         }
 
         private static void WhatTheMachineMayNotChange(Action<bool, string, string> check)

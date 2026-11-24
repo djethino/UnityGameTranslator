@@ -682,6 +682,7 @@ namespace UnityGameTranslator.Core
                 if (!File.Exists(source)) return false;
 
                 File.Copy(source, TranslatorCore.CachePath, overwrite: true);
+                StateLanguages(directory, TranslatorCore.CachePath);
 
                 // The ancestor of the copy, or none at all — never the one belonging to the file
                 // we have just replaced. See the note where copies are taken.
@@ -704,6 +705,34 @@ namespace UnityGameTranslator.Core
             {
                 TranslatorCore.LogWarning($"[Backups] Could not put {id} back: {e.Message}");
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// A file put back that names no language states the pair its backup's description holds (user, 2026-11-24): a file downloaded before it was ever played carries
+        /// none, so it came back with no flags and the game's language stayed where it was. Only a key the file lacks, only a settled language — the Manager does the same
+        /// (TranslationBackupStore.StateLanguages).
+        /// </summary>
+        private static void StateLanguages(string directory, string restored)
+        {
+            try
+            {
+                var aboutPath = Path.Combine(directory, Backups.AboutFileName);
+                if (!File.Exists(aboutPath)) return;
+                var about = JObject.Parse(File.ReadAllText(aboutPath));
+                string from = about["source_language"]?.Type == JTokenType.String ? about.Value<string>("source_language") : null;
+                string into = about["target_language"]?.Type == JTokenType.String ? about.Value<string>("target_language") : null;
+                if (!Languages.IsSettled(from) && !Languages.IsSettled(into)) return;
+                var file = JObject.Parse(File.ReadAllText(restored));
+                bool changed = false;
+                if (Languages.IsSettled(from) && file["_source_language"] == null) { file["_source_language"] = from; changed = true; }
+                if (Languages.IsSettled(into) && file["_target_language"] == null) { file["_target_language"] = into; changed = true; }
+                if (changed) File.WriteAllText(restored, file.ToString(Newtonsoft.Json.Formatting.Indented));
+            }
+            catch (Exception e)
+            {
+                // the file is back either way; it only goes without its languages — said
+                TranslatorCore.LogWarning($"[Backups] Could not state the languages of the copy put back: {e.Message}");
             }
         }
 

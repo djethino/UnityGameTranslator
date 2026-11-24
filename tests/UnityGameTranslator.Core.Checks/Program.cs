@@ -71,6 +71,9 @@ namespace UnityGameTranslator.Core.Checks
                 }
                 return 0;
             }
+            // what the mod shows for each line an optimisation takes out, with the optimised file, against today
+            if (args.Length >= 4 && args[0] == "retired")
+                return RetiredCheck.Run(args[1], args[2], args[3]);
             if (args.Length >= 2 && args[0] == "format2")
                 return FormatTwoIndexChecks.Report(args[1], args);
 

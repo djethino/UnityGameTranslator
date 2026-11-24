@@ -74,7 +74,11 @@ namespace UnityGameTranslator.Core.Checks
             check(index.Lists["kinds"].Join == " and " && index.Lists["tiers"].Join == null,
                 "and the join of repeated entries, or nothing when the list says none", "a text, never an object");
             check(index.Problems.Count == 0, "a file that says nothing wrong has nothing to be told about", string.Join(" / ", index.Problems));
-            var none = new FormatTwoIndex(new Dictionary<string, TranslationEntry>());
+            var (withSeen, _) = Read(File2(f => f["_lists"]["lists"]["kinds"]["seen"] = new JArray("Bow", "Axe")));
+            check(withSeen.Lists["kinds"].Values.Count == 3 && withSeen.Lists["kinds"].Values[2] == "Bow" && withSeen.Problems.Count == 0,
+                "a list's `seen` (entries found in the lines or while playing) is read after what the game imposes, each entry once",
+                "spec/translation-file/lists.md § seen: an extraction never removes them, a slot reads both");
+            var none =new FormatTwoIndex(new Dictionary<string, TranslationEntry>());
             none.Rebuild();
             check(none.Lists.Count == 0 && none.Templates.Count == 0 && none.Problems.Count == 0 && none.TermCount == 0,
                 "a file with no lists and no lines reads as nothing, and says nothing", "a format 1 file asks no question of this index");

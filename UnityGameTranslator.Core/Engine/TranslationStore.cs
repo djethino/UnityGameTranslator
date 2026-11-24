@@ -142,9 +142,12 @@ namespace UnityGameTranslator.Core
             foreach (var list in named.Properties())
             {
                 if (!(list.Value is JObject one) || !(one["values"] is JArray values)) continue;
-                var entries = new List<string>(values.Count);
-                foreach (var v in values) if (v.Type == JTokenType.String) entries.Add((string)v);
-                result.Add(new KeyValuePair<string, IReadOnlyList<string>>(list.Name, entries));
+                var imposed = new List<string>(values.Count);
+                foreach (var v in values) if (v.Type == JTokenType.String) imposed.Add((string)v);
+                // …and what was found in the lines or while playing (lists.md § seen): a slot reads both
+                var seen = new List<string>();
+                if (one["seen"] is JArray found) foreach (var v in found) if (v.Type == JTokenType.String) seen.Add((string)v);
+                result.Add(new KeyValuePair<string, IReadOnlyList<string>>(list.Name, ListEntries.Of(imposed, seen)));
             }
             return result;
         }

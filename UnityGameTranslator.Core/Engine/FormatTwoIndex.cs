@@ -137,13 +137,22 @@ namespace UnityGameTranslator.Core
                     _problems.Add($"The list \"{name}\" holds no `values` array: it is not read.");
                     continue;
                 }
-                var entries = new List<string>(values.Count);
+                // what the game imposes, then what was found in the lines or while playing (`seen`, lists.md § seen): one set, the socle's order
+                var imposed = new List<string>(values.Count);
+                var seen = new List<string>();
                 bool bad = false;
                 foreach (var value in values)
                 {
                     if (value.Type != JTokenType.String) { bad = true; break; }
-                    entries.Add((string)value);
+                    imposed.Add((string)value);
                 }
+                if (!bad && list["seen"] is JArray found)
+                    foreach (var value in found)
+                    {
+                        if (value.Type != JTokenType.String) { bad = true; break; }
+                        seen.Add((string)value);
+                    }
+                var entries = ListEntries.Of(imposed, seen);
                 if (bad)
                 {
                     _problems.Add($"The list \"{name}\" holds an entry that is not a text: it is not read.");

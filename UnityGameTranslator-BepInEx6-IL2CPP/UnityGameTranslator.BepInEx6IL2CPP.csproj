@@ -45,6 +45,15 @@
       <HintPath>..\extlibs\BepInEx6-IL2CPP\Il2CppInterop.Runtime.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- MacInteropBridge: Il2CppInterop's xref scanner and the decoder it ships with (both in BepInEx/core) -->
+    <Reference Include="Il2CppInterop.Common">
+      <HintPath>..\extlibs\BepInEx6-IL2CPP\Il2CppInterop.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Iced">
+      <HintPath>..\extlibs\BepInEx6-IL2CPP\Iced.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
 
     <!-- Unity -->
     <Reference Include="UnityEngine">

@@ -199,6 +199,8 @@ Download the release matching your mod loader from [GitHub Releases](https://git
 
 > **MelonLoader warning:** Do NOT place the DLLs inside `Mods/UnityGameTranslator/`. MelonLoader only scans the root `Mods/` folder and will not find mods inside subdirectories.
 
+> **BepInEx 6 IL2CPP:** the archive also holds a `patchers/` folder. Move `UnityGameTranslator.InteropPatcher.dll` from it to `<Game>/BepInEx/patchers/UnityGameTranslator/`. Some games (recent Unity versions, macOS builds) close at start-up without it.
+
 ### Linux and SteamOS
 
 A mod loader does not start by itself on Linux. UnityGameTranslator Manager sets this up for you;
@@ -358,7 +360,7 @@ Or override at runtime in `config.json`:
 | `UniverseLib/` | `UniverseLib.Mono.dll` | Compiling the Core. Written there by the build from the `UniverseLib` submodule |
 | `BepInEx5/` | `BepInEx.dll`, `0Harmony.dll` | The BepInEx 5 adapter |
 | `BepInEx6-Mono/` | `BepInEx.Core.dll`, `BepInEx.Unity.Mono.dll`, `0Harmony.dll` | The BepInEx 6 Mono adapter |
-| `BepInEx6-IL2CPP/` | `BepInEx.Core.dll`, `BepInEx.Unity.IL2CPP.dll`, `Il2CppInterop.Runtime.dll`, `Il2CppInterop.Common.dll`, `Iced.dll`, `0Harmony.dll` | The BepInEx 6 IL2CPP adapter |
+| `BepInEx6-IL2CPP/` | `BepInEx.Core.dll`, `BepInEx.Preloader.Core.dll`, `BepInEx.Unity.IL2CPP.dll`, `Il2CppInterop.Runtime.dll`, `Il2CppInterop.Common.dll`, `Iced.dll`, `0Harmony.dll` | The BepInEx 6 IL2CPP adapter and its patcher |
 | `MelonLoader-Mono/` | `MelonLoader.dll`, `0Harmony.dll` | The MelonLoader Mono adapter |
 | `MelonLoader-IL2CPP/` | `MelonLoader.dll`, `Il2CppInterop.Runtime.dll`, `0Harmony.dll` | The MelonLoader IL2CPP adapter |
 | `UnityFloor/2018.1.0f2/` | `UnityEngine.dll`, every `UnityEngine.*Module.dll`, `UnityEngine.UI.dll` — all from **Unity 2018.1.0f2** | The Unity API floor check (below). The modules come from Unity's Windows build support package for that version, `UnityEngine.UI.dll` from its editor, in `UnityExtensions/Unity/GUISystem/Standalone/` |

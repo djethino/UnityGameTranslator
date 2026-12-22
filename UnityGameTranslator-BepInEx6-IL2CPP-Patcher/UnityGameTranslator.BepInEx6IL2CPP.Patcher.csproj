@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A DLL of its own, beside the merged UnityGameTranslator.dll: BepInEx 6 loads patchers only from
+    BepInEx/patchers, before anything registers a type in IL2CPP. It carries nothing of the mod.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>UnityGameTranslator.InteropPatcher</AssemblyName>
+    <RootNamespace>UnityGameTranslator.BepInEx6IL2CPP.Patcher</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <OutputPath>bin\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- All of it ships in BepInEx/core. -->
+  <ItemGroup>
+    <Reference Include="BepInEx.Core" HintPath="..\extlibs\BepInEx6-IL2CPP\BepInEx.Core.dll" Private="false" />
+    <Reference Include="BepInEx.Preloader.Core" HintPath="..\extlibs\BepInEx6-IL2CPP\BepInEx.Preloader.Core.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="..\extlibs\BepInEx6-IL2CPP\0Harmony.dll" Private="false" />
+    <Reference Include="Il2CppInterop.Common" HintPath="..\extlibs\BepInEx6-IL2CPP\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="Il2CppInterop.Runtime" HintPath="..\extlibs\BepInEx6-IL2CPP\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="Iced" HintPath="..\extlibs\BepInEx6-IL2CPP\Iced.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -10,57 +11,61 @@ using HarmonyLib;
 using Iced.Intel;
 using Il2CppInterop.Common.XrefScans;
 
-namespace UnityGameTranslator.BepInEx6IL2CPP
+namespace UnityGameTranslator.BepInEx6IL2CPP.Patcher
 {
     /// <summary>
-    /// What Il2CppInterop 1.5.3 (the version BepInEx 6 ships) gets wrong on macOS, set right before it is used.
+    /// What Il2CppInterop gets wrong in some games, set right before it is used. Each case ends the game at start-up:
+    /// - macOS: .NET lists only the main executable in Process.Modules (Il2CppInterop issue #206), so the game library
+    ///   is not found, and two engine functions are located by reading machine code laid out the way the Windows
+    ///   compiler lays it out, where clang does otherwise;
+    /// - Windows, some builds (seen on Unity 6000.3, metadata v39), and Linux when a build has that shape: the search for GetTypeInfoFromTypeDefinitionIndex
+    ///   stops one call short, on a function that takes a pointer, and hands it an index (issue #214).
     ///
-    /// Three things, each of which ends the game at start-up:
-    /// - .NET lists only the main executable in Process.Modules on macOS (Il2CppInterop issue #206), so the game library
-    ///   is not found;
-    /// - two engine functions are located by reading machine code laid out the way the Windows compiler lays it out;
-    ///   the macOS compiler (clang) lays it out differently and the wrong function gets hooked.
-    ///
-    /// 🔴 It turns itself off. Each piece first reads Il2CppInterop's own answer and acts only when that answer is
-    /// missing or differs from the function clang's layout points to. A runtime that lists the library, or an
-    /// Il2CppInterop that finds the right functions, leaves it with nothing to do and nothing logged. It is to be
-    /// removed once a BepInEx release ships an Il2CppInterop that needs none of it (see analyse/manager-macos.md).
-    ///
-    /// ⚠ Applied first in Load: Il2CppInterop reads the module list and locates its hooks the first time a type is
-    /// registered, which is during this plugin's own start-up. A plugin loaded before this one that registers a type
-    /// would reach that point first, and the game would still end.
+    /// 🔴 It turns itself off. Each piece first reads Il2CppInterop's own answer and acts, and logs, only when that
+    /// answer is the known wrong one. An Il2CppInterop that finds the right functions leaves it with nothing to do. It
+    /// is to be removed once a BepInEx release needs none of it (see analyse/manager-macos.md and
+    /// analyse/il2cppinterop-unity6000-3-windows.md).
     /// </summary>
-    internal static class MacInteropBridge
+    internal static class InteropBridge
     {
         private static ManualLogSource log;
         private static GameLibrary library;
 
+        private static readonly bool OnMac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+
+        /// <summary>Under Proton too: the game's process, and the .NET in it, are Windows ones.</summary>
+        private static readonly bool OnWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+
         public static void Apply(Harmony harmony, ManualLogSource logger)
         {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX) || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-                return;
+            if (RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
 
             log = logger;
-            library = GameLibrary.Find();
+            library = OnMac ? GameLibrary.FindOnMac() : GameLibrary.FindInModules();
             if (library == null)
             {
-                log.LogWarning("[MacBridge] GameAssembly is not loaded in this process: nothing to bridge");
+                log.LogWarning("[InteropBridge] GameAssembly is not loaded in this process: nothing to bridge");
                 return;
             }
 
-            harmony.Patch(AccessTools.PropertyGetter(typeof(Process), nameof(Process.Modules)),
-                postfix: new HarmonyMethod(typeof(MacInteropBridge), nameof(ModulesPostfix)));
+            if (OnMac)
+            {
+                harmony.Patch(AccessTools.PropertyGetter(typeof(Process), nameof(Process.Modules)),
+                    postfix: new HarmonyMethod(typeof(InteropBridge), nameof(ModulesPostfix)));
+                PatchFinder(harmony, "GenericMethod_GetMethod_Hook", nameof(GetMethodPostfix));
+            }
 
-            PatchFinder(harmony, "Il2CppInterop.Runtime.Injection.Hooks.GenericMethod_GetMethod_Hook", nameof(GetMethodPostfix));
-            PatchFinder(harmony, "Il2CppInterop.Runtime.Injection.Hooks.MetadataCache_GetTypeInfoFromTypeDefinitionIndex_Hook", nameof(GetTypeInfoPostfix));
+            PatchFinder(harmony, "MetadataCache_GetTypeInfoFromTypeDefinitionIndex_Hook", nameof(GetTypeInfoPostfix));
         }
 
         private static void PatchFinder(Harmony harmony, string hookType, string postfix)
         {
             // An Il2CppInterop that renamed its hooks has been rewritten since: there is nothing left to correct.
-            var finder = AccessTools.TypeByName(hookType) is { } type ? AccessTools.Method(type, "FindTargetMethod") : null;
+            // Asked of its own assembly: before the chainloader, nothing guarantees it is loaded yet.
+            var type = typeof(Il2CppInterop.Runtime.IL2CPP).Assembly.GetType("Il2CppInterop.Runtime.Injection.Hooks." + hookType);
+            var finder = type == null ? null : AccessTools.Method(type, "FindTargetMethod");
             if (finder == null) return;
-            harmony.Patch(finder, postfix: new HarmonyMethod(typeof(MacInteropBridge), postfix));
+            harmony.Patch(finder, postfix: new HarmonyMethod(typeof(InteropBridge), postfix));
         }
 
         // ── The module list ─────────────────────────────────────────────────────────────────────────
@@ -78,7 +83,7 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
             __result = new ProcessModuleCollection(modules.Append(module).ToArray());
             if (moduleAdded) return;
             moduleAdded = true;
-            log.LogInfo($"[MacBridge] .NET does not list {module.ModuleName} among this process's modules on macOS: added from dyld (0x{module.BaseAddress.ToInt64():X}, {module.ModuleMemorySize} bytes)");
+            log.LogInfo($"[InteropBridge] .NET does not list {module.ModuleName} among this process's modules on macOS: added from dyld (0x{module.BaseAddress.ToInt64():X}, {module.ModuleMemorySize} bytes)");
         }
 
         // ── GenericMethod::GetMethod ────────────────────────────────────────────────────────────────
@@ -90,7 +95,7 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
         /// </summary>
         private static void GetMethodPostfix(ref IntPtr __result)
         {
-            var getVirtualMethod = XrefScannerLowLevel.JumpTargets(library.Export("il2cpp_object_get_virtual_method")).FirstOrDefault();
+            var getVirtualMethod = library.FirstCallOf("il2cpp_object_get_virtual_method");
             if (getVirtualMethod == IntPtr.Zero) return;
             var shim = XrefScannerLowLevel.JumpTargets(getVirtualMethod).LastOrDefault();
             if (shim == IntPtr.Zero) return;
@@ -105,18 +110,22 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
         // ── MetadataCache::GetTypeInfoFromTypeDefinitionIndex ───────────────────────────────────────
 
         /// <summary>
-        /// Il2CppInterop takes the first function Image::GetType calls and walks its single-jump thunks. clang makes
-        /// Image::GetType call GetAssemblyTypeHandle, then hand over by a tail jump to GetTypeInfoFromHandle, which
+        /// Image::GetType calls GetAssemblyTypeHandle, then hands over by a tail jump to GetTypeInfoFromHandle, which
         /// turns the handle into an index and tail-jumps to the function wanted — with forwarding stubs in between.
-        /// Taking the handle getter instead hooks a function that receives a pointer as if it were an int index.
+        /// Il2CppInterop walks single-jump thunks only: under clang it takes the handle getter, and in some Windows
+        /// builds it stops on GetTypeInfoFromHandle, whose call that computes the index was not inlined. Either way it
+        /// hooks a function whose argument or result is a pointer as if it were an int index.
         /// </summary>
         private static void GetTypeInfoPostfix(ref IntPtr __result)
         {
-            var imageGetType = XrefScannerLowLevel.JumpTargets(library.Export("il2cpp_image_get_class")).FirstOrDefault();
+            var imageGetType = library.FirstCallOf("il2cpp_image_get_class");
             if (imageGetType == IntPtr.Zero) return;
 
             var fromHandle = Machine.FollowStubs(Machine.TailCallTarget(imageGetType));
             var fromIndex = fromHandle == IntPtr.Zero ? IntPtr.Zero : Machine.FollowStubs(Machine.TailCallTarget(fromHandle));
+
+            // Off macOS the search is right in most games: only the known wrong stop is corrected, nothing else judged.
+            if (!OnMac && __result != fromHandle) return;
 
             // The function wanted takes the index and first checks it against kTypeIndexInvalid (-1): a candidate that
             // does not open that way is not it, and Il2CppInterop's answer stands.
@@ -124,11 +133,11 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
             Correct("MetadataCache::GetTypeInfoFromTypeDefinitionIndex", ref __result, fromIndex);
         }
 
-        private static void Correct(string function, ref IntPtr found, IntPtr clangAnswer)
+        private static void Correct(string function, ref IntPtr found, IntPtr wanted)
         {
-            if (clangAnswer == IntPtr.Zero || clangAnswer == found) return;
-            log.LogInfo($"[MacBridge] {function}: Il2CppInterop found 0x{found.ToInt64():X}, the macOS layout points to 0x{clangAnswer.ToInt64():X} — hooking the latter");
-            found = clangAnswer;
+            if (wanted == IntPtr.Zero || wanted == found) return;
+            log.LogInfo($"[InteropBridge] {function}: Il2CppInterop found 0x{found.ToInt64():X}, the function wanted is at 0x{wanted.ToInt64():X} — hooking the latter");
+            found = wanted;
         }
 
         // ── Reading machine code (x86-64, the slice the game runs) ──────────────────────────────────
@@ -202,31 +211,43 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
                 }
             }
 
-            /// <summary>Whether the function's first test, past its frame set-up, is cmp edi, -1.</summary>
+            /// <summary>
+            /// Whether the function's first test, past its frame set-up, compares its first argument with -1 — in the
+            /// register it came in (rcx on Windows, rdi elsewhere) or in one it was copied to.
+            /// </summary>
             public static bool OpensByComparingFirstArgumentWithMinusOne(IntPtr code)
             {
                 if (code == IntPtr.Zero) return false;
-                var decoder = At(code, 64);
-                // The registers it saves come first: push rbp, mov rbp, rsp, then up to six pushes and a stack adjustment.
+                var decoder = At(code, 96);
+                var holders = new HashSet<Register> { OnWindows ? Register.RCX : Register.RDI };
+                // The registers it saves come first: a frame, then up to eight pushes or stores and a stack adjustment.
                 for (var read = 0; read < 16; read++)
                 {
                     decoder.Decode(out var instruction);
                     if (decoder.LastError == DecoderError.NoMoreBytes) return false;
                     if (instruction.Mnemonic == Mnemonic.Cmp)
-                        return instruction.Op0Kind == OpKind.Register && instruction.Op0Register == Register.EDI
+                        return instruction.Op0Kind == OpKind.Register && instruction.Op0Register.IsGPR32()
+                               && holders.Contains(instruction.Op0Register.GetFullRegister())
                                && instruction.Op1Kind is OpKind.Immediate8to32 or OpKind.Immediate32
                                && unchecked((int)instruction.GetImmediate(1)) == -1;
                     if (instruction.FlowControl != FlowControl.Next) return false;
+
+                    if (instruction.Mnemonic is Mnemonic.Mov or Mnemonic.Movsxd && instruction.Op0Kind == OpKind.Register)
+                    {
+                        var copied = instruction.Op1Kind == OpKind.Register && holders.Contains(instruction.Op1Register.GetFullRegister());
+                        if (copied) holders.Add(instruction.Op0Register.GetFullRegister());
+                        else holders.Remove(instruction.Op0Register.GetFullRegister());
+                    }
                 }
                 return false;
             }
         }
 
-        // ── The game library, as dyld knows it ──────────────────────────────────────────────────────
+        // ── The game library ────────────────────────────────────────────────────────────────────────
 
         private sealed class GameLibrary
         {
-            private static readonly string[] Names = { "GameAssembly.dylib" };
+            private static readonly string[] Names = { "GameAssembly.dll", "GameAssembly.so", "GameAssembly.dylib" };
 
             private readonly string path;
             private readonly IntPtr header;
@@ -247,7 +268,15 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
             [DllImport("/usr/lib/libSystem.B.dylib")] private static extern IntPtr _dyld_get_image_name(uint index);
             [DllImport("/usr/lib/libSystem.B.dylib")] private static extern IntPtr _dyld_get_image_header(uint index);
 
-            public static GameLibrary Find()
+            public static GameLibrary FindInModules()
+            {
+                using var process = Process.GetCurrentProcess();
+                var module = process.Modules.Cast<ProcessModule>().FirstOrDefault(m => IsGameAssembly(m.ModuleName));
+                return module == null ? null : new GameLibrary(module.FileName, module.BaseAddress, module.ModuleMemorySize);
+            }
+
+            /// <summary>As dyld knows it.</summary>
+            public static GameLibrary FindOnMac()
             {
                 var count = _dyld_image_count();
                 for (uint i = 0; i < count; i++)
@@ -260,10 +289,13 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
                 return null;
             }
 
-            public IntPtr Export(string name)
+            /// <summary>The first function an exported one calls or jumps to; zero when the game exports no such name.</summary>
+            public IntPtr FirstCallOf(string export)
             {
                 if (handle == IntPtr.Zero) handle = NativeLibrary.Load(path);
-                return NativeLibrary.TryGetExport(handle, name, out var address) ? address : IntPtr.Zero;
+                return NativeLibrary.TryGetExport(handle, export, out var address)
+                    ? XrefScannerLowLevel.JumpTargets(address).FirstOrDefault()
+                    : IntPtr.Zero;
             }
 
             private const uint MH_MAGIC_64 = 0xfeedfacf;
@@ -314,7 +346,7 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
                 if (module.ModuleName == Path.GetFileName(path) && module.BaseAddress == header && module.ModuleMemorySize > 0)
                     return module;
 
-                log.LogWarning("[MacBridge] This .NET builds ProcessModule differently: GameAssembly could not be added to the module list");
+                log.LogWarning("[InteropBridge] This .NET builds ProcessModule differently: GameAssembly could not be added to the module list");
                 return null;
             }
 

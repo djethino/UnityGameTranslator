@@ -112,6 +112,7 @@ $projects = @(
     @{ Name = "BepInEx5"; Path = "UnityGameTranslator-BepInEx5/UnityGameTranslator.BepInEx5.csproj" },
     @{ Name = "BepInEx6-Mono"; Path = "UnityGameTranslator-BepInEx6-Mono/UnityGameTranslator.BepInEx6Mono.csproj" },
     @{ Name = "BepInEx6-IL2CPP"; Path = "UnityGameTranslator-BepInEx6-IL2CPP/UnityGameTranslator.BepInEx6IL2CPP.csproj" },
+    @{ Name = "BepInEx6-IL2CPP patcher"; Path = "UnityGameTranslator-BepInEx6-IL2CPP-Patcher/UnityGameTranslator.BepInEx6IL2CPP.Patcher.csproj" },
     @{ Name = "MelonLoader-Mono"; Path = "UnityGameTranslator-MelonLoader-Mono/UnityGameTranslator.MelonLoaderMono.csproj" },
     @{ Name = "MelonLoader-IL2CPP"; Path = "UnityGameTranslator-MelonLoader-IL2CPP/UnityGameTranslator.MelonLoaderIL2CPP.csproj" }
 )
@@ -139,11 +140,14 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 # Create zip for each mod loader
 Write-Host "`nCreating release zips..." -ForegroundColor Yellow
 
-# Each adapter ships a single ILRepack-merged DLL (Newtonsoft + UniverseLib + Core embedded)
+# Each adapter ships a single ILRepack-merged DLL (Newtonsoft + UniverseLib + Core embedded).
+# BepInEx 6 IL2CPP adds a patcher, in a patchers/ folder of its zip: BepInEx loads those only from
+# BepInEx/patchers, and UGT Manager puts it there (ModArchiveLayout).
 $releasePackages = @(
     @{ Name = "BepInEx5";           Dll = "UnityGameTranslator-BepInEx5/bin/UnityGameTranslator.dll" }
     @{ Name = "BepInEx6-Mono";      Dll = "UnityGameTranslator-BepInEx6-Mono/bin/UnityGameTranslator.dll" }
-    @{ Name = "BepInEx6-IL2CPP";    Dll = "UnityGameTranslator-BepInEx6-IL2CPP/bin/UnityGameTranslator.dll" }
+    @{ Name = "BepInEx6-IL2CPP";    Dll = "UnityGameTranslator-BepInEx6-IL2CPP/bin/UnityGameTranslator.dll"
+       Patcher = "UnityGameTranslator-BepInEx6-IL2CPP-Patcher/bin/UnityGameTranslator.InteropPatcher.dll" }
     @{ Name = "MelonLoader-Mono";   Dll = "UnityGameTranslator-MelonLoader-Mono/bin/UnityGameTranslator.dll" }
     @{ Name = "MelonLoader-IL2CPP"; Dll = "UnityGameTranslator-MelonLoader-IL2CPP/bin/UnityGameTranslator.dll" }
 )
@@ -154,6 +158,10 @@ foreach ($pkg in $releasePackages) {
     $zipPath = "$releasesDir/$zipName"
     New-Item -ItemType Directory -Path $stagingDir | Out-Null
     Copy-Item $pkg.Dll $stagingDir
+    if ($pkg.Patcher) {
+        New-Item -ItemType Directory -Path "$stagingDir/patchers" | Out-Null
+        Copy-Item $pkg.Patcher "$stagingDir/patchers"
+    }
     Compress-Archive -Path "$stagingDir/*" -DestinationPath $zipPath
     Remove-Item -Recurse -Force $stagingDir
 

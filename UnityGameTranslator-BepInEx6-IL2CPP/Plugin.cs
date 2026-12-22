@@ -65,9 +65,6 @@ namespace UnityGameTranslator.BepInEx6IL2CPP
             Instance = this;
             harmony = new Harmony("com.community.unitygametranslator");
 
-            // Before anything registers a type: that is when Il2CppInterop reads the module list and locates its hooks.
-            MacInteropBridge.Apply(harmony, Log);
-
             // UniverseLib is now embedded in this assembly via ILRepack — no pre-load needed.
             // Core's UniverseLib.Mono compile-time reference was rewritten to UniverseLib.BIE.IL2CPP.Interop
             // by the Cecil pre-merge step, so the runtime resolves types directly to the merged assembly.

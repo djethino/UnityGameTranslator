@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using UnityGameTranslator.Core.Engine;
 
 namespace UnityGameTranslator.Core.Checks
@@ -48,6 +51,18 @@ namespace UnityGameTranslator.Core.Checks
 
             p.Forget(id);
             check(p.Count == 0, "a destroyed component is forgotten", "its number can be given to another");
+
+            // The mod's own door: a direct read gets the game's original, a direct write is taken for
+            // the game's. What stays direct writes an original back, or is of a kind never hooked (tk2d, NGUI).
+            string core = FontAtlasChecks.FindCoreFolder();
+            if (core == null) { check(false, "the Core's sources are found", "this check reads them"); return; }
+            var direct = Directory.GetFiles(core, "*.cs", SearchOption.AllDirectories)
+                .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar))
+                .Where(f => Path.GetFileName(f) != "TypeHelper.cs" && Path.GetFileName(f) != "UIToolkitSupport.cs")
+                .Select(f => (Name: Path.GetFileName(f), Count: Regex.Matches(File.ReadAllText(f), @"\b(textProp|TextProp|LabelText)\??\.(GetValue|SetValue)\(").Count))
+                .Where(f => f.Count > 0).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => $"{f.Name} {f.Count}");
+            string found = string.Join(", ", direct);
+            check(found == "TranslatorPatches.cs 4, TranslatorScanner.cs 4", "a component's text is read and written by TypeHelper", found);
         }
     }
 }

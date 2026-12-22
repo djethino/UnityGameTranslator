@@ -1119,7 +1119,8 @@ namespace UnityGameTranslator.Core.TextShaping
         }
 
         private static string LabelText(FieldState s) =>
-            s.Kind == Engine.UGui ? (s.Label as Text)?.text : Tmp.Resolve() ? Tmp.LabelText.GetValue(s.LabelObj, null) as string : null;
+            // By the mod's own door: what the label HOLDS, never what a game reading it is given.
+            TypeHelper.GetText(s.Kind == Engine.UGui ? s.Label : s.LabelObj);
 
         private static string FieldText(FieldState s) =>
             (s.Kind == Engine.UGui ? s.UField.text : Tmp.FieldText.GetValue(s.Field, null) as string) ?? "";
@@ -1236,7 +1237,6 @@ namespace UnityGameTranslator.Core.TextShaping
             private static bool _resolved, _ok;
             internal static PropertyInfo FieldText, FieldIsFocused, FieldBlinkRate, FieldCaretWidth, FieldMultiLine;
             internal static PropertyInfo FieldStringPosition, FieldStringAnchor, FieldStringFocus;
-            internal static PropertyInfo LabelText;
             private static readonly Dictionary<string, PropertyInfo> _fieldProps = new Dictionary<string, PropertyInfo>();
 
             internal static bool Resolve()
@@ -1258,10 +1258,9 @@ namespace UnityGameTranslator.Core.TextShaping
                     FieldStringPosition = field.GetProperty("stringPosition", pub);
                     FieldStringAnchor = field.GetProperty("selectionStringAnchorPosition", pub);
                     FieldStringFocus = field.GetProperty("selectionStringFocusPosition", pub);
-                    LabelText = text.GetProperty("text", pub);
 
                     _ok = FieldText != null && FieldIsFocused != null && FieldStringPosition != null
-                          && FieldStringAnchor != null && FieldStringFocus != null && LabelText != null
+                          && FieldStringAnchor != null && FieldStringFocus != null
                           && TmpLayout.CiStringLength != null && TmpLayout.LiFirst != null
                           && TmpLayout.LiAscender != null && TmpLayout.LiDescender != null
                           && FieldProp("caretColor") != null && FieldProp("selectionColor") != null

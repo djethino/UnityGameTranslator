@@ -2452,7 +2452,8 @@ namespace UnityGameTranslator.Core
                     }
                 }
 
-                string currentText = textProp.GetValue(kvp.Value, null) as string;
+                // Read and written by the mod's own door: the game's pair of texts (GameReads) follows.
+                string currentText = TypeHelper.GetText(kvp.Value);
                 if (probe != null) probe.LookupTicks += probe.Watch.ElapsedTicks - tMark;
                 if (string.IsNullOrEmpty(currentText)) return;
 
@@ -2471,7 +2472,7 @@ namespace UnityGameTranslator.Core
                     tMark = probe.Watch.ElapsedTicks;
                 }
 
-                textProp.SetValue(kvp.Value, currentText, null);
+                TypeHelper.SetText(kvp.Value, currentText);
 
                 if (probe != null)
                 {
@@ -2491,7 +2492,7 @@ namespace UnityGameTranslator.Core
                 // rebuilt for nothing, 400 ms of a frame, once a second while the AI answered.
                 // What the pass drew last time tells the two apart: a text that differs from it
                 // is new to the mesh, one equal to it is not.
-                var after = textProp.GetValue(kvp.Value, null) as string;
+                var after = TypeHelper.GetText(kvp.Value);
                 bool showsSomethingNew = glyphsChanged
                     || !TranslatorPatches.PatchRefDrawn.TryGetValue(kvp.Key, out string drawn)
                     || !string.Equals(drawn, after, StringComparison.Ordinal);

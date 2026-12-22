@@ -47,7 +47,7 @@ namespace UnityGameTranslator.Core.Checks
         }
 
         /// <summary>Up from the binary until the Core folder is found.</summary>
-        private static string FindCoreFolder()
+        internal static string FindCoreFolder()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null)

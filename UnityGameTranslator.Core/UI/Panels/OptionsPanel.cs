@@ -611,7 +611,8 @@ namespace UnityGameTranslator.Core.UI.Panels
                 case "aboutSource": return () => TranslatorCore.OpenUrlSafe("https://github.com/djethino/UnityGameTranslator");
                 case "aboutManager": return () => TranslatorCore.OpenUrlSafe(PluginInfo.ManagerReleaseUrl);
                 case "aboutWebsite": return () => TranslatorCore.OpenUrlSafe(ApiClient.WebsiteBaseUrl);
-                case "aboutStudio": return () => TranslatorCore.OpenUrlSafe("https://asymptomatikgames.com");
+                case "aboutStudio": return () => TranslatorCore.OpenUrlSafe(UnityGameTranslator.Common.Studio.Games);
+                case "aboutStudioTools": return () => TranslatorCore.OpenUrlSafe(UnityGameTranslator.Common.Studio.Tools);
                 // Adaptation
                 case "captureKeyboardChanged":
                 case "captureKeyboardFocusChanged":

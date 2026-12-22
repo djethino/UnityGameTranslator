@@ -423,6 +423,7 @@ namespace UnityGameTranslator.Core.UI.Panels
                 // and the fonts folder is read again, so a file dropped in it while the game runs is offered.
                 case "openFontsFolder": return OnOpenFontsFolderClicked;
                 case "refreshFonts": return () => { CustomFontLoader.Rescan(); InvalidateFontOrder(); RefreshFontsList(); };
+                case "openFontazol": return () => TranslatorCore.OpenUrlSafe(UnityGameTranslator.Common.Studio.Fontazol);
                 case "rtlAll": return () => SetEveryRtlMirror(true);
                 case "rtlNone": return () => SetEveryRtlMirror(false);
                 case "overrideInspector": return OnStartFontOverrideInspector;

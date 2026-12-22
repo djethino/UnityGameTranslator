@@ -1,6 +1,6 @@
 # Universal Unity Game Translator (Beta)
 
-> **Install in a few clicks with [UnityGameTranslator Manager](https://github.com/djethino/unitygametranslator-manager)** (Windows, Linux, SteamOS; macOS in beta) — [download](https://github.com/djethino/unitygametranslator-manager/releases/latest)
+> **Install in a few clicks with [UnityGameTranslator Manager](https://github.com/djethino/unitygametranslator-manager)** (Windows, Linux, SteamOS, macOS) — [download](https://github.com/djethino/unitygametranslator-manager/releases/latest)
 >
 > It finds the Unity games on your PC, tells you if each one is Mono or IL2CPP, installs the right
 > mod loader and the right build of this mod, and shows the community translations already
@@ -21,7 +21,7 @@ A mod that players install into any Unity game to play it in their language — 
 
 ### Translation Engine
 - **Runtime translation** — text is translated as you encounter it in-game
-- **Or prepared before you play (beta)** — [UGT Manager](https://github.com/djethino/unitygametranslator-manager)'s Smart reads the game's files and prepares a whole translation with an AI model, or improves one that exists (one word per name, linked sentences, lines with a slot); the mod shows the result like any translation. It needs the [beta version](https://github.com/djethino/unitygametranslator-manager#beta-version) of both UGT Manager and this mod
+- **Or prepared before you play (beta)** — [UGT Manager](https://github.com/djethino/unitygametranslator-manager)'s Smart reads the game's files and prepares a whole translation with an AI model, or improves one that exists (one word per name, linked sentences, lines with a slot); the mod shows the result like any translation.
 - **New lines stay linked** — a line translated in game is linked to the names the file already knows, so it shows the word chosen for each
 - **Multiple backends** — community downloads only, free local AI, or online services with your own key (OpenAI-compatible providers, Google Translate, DeepL)
 - **Instant cache hits** — cached translations apply synchronously with zero latency
@@ -158,8 +158,7 @@ Download it from the
 [UnityGameTranslator Manager releases](https://github.com/djethino/unitygametranslator-manager/releases/latest):
 the `.zip` for Windows (run `UnityGameTranslatorManager.exe`), the `.AppImage` for Linux, SteamOS
 and Bazzite (allow it to run as a program, then open it), the `.tar.gz` for macOS (`osx-arm64` for
-Apple Silicon, `osx-x64` for Intel), which is in the
-[beta version](https://github.com/djethino/unitygametranslator-manager#beta-version) for now. Pick your game in the list and press
+Apple Silicon, `osx-x64` for Intel). Pick your game in the list and press
 **Install**: the mod loader and the matching build of this mod are set up for you.
 It never replaces a mod loader that is already there, and it refuses games that ship an anti-cheat.
 It can also prepare a translation before you play, from the game's files (Smart, in beta), so the mod has

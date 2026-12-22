@@ -1,6 +1,6 @@
 # Universal Unity Game Translator (Beta)
 
-> **Install in a few clicks with [UnityGameTranslator Manager](https://github.com/djethino/unitygametranslator-manager)** (Windows, Linux, SteamOS) — [download](https://github.com/djethino/unitygametranslator-manager/releases/latest)
+> **Install in a few clicks with [UnityGameTranslator Manager](https://github.com/djethino/unitygametranslator-manager)** (Windows, Linux, SteamOS; macOS in beta) — [download](https://github.com/djethino/unitygametranslator-manager/releases/latest)
 >
 > It finds the Unity games on your PC, tells you if each one is Mono or IL2CPP, installs the right
 > mod loader and the right build of this mod, and shows the community translations already
@@ -9,7 +9,7 @@
 
 **Website:** [unitygametranslator.asymptomatikgames.com](https://unitygametranslator.asymptomatikgames.com) — [browse game translations](https://unitygametranslator.asymptomatikgames.com/games) · [user documentation](https://unitygametranslator.asymptomatikgames.com/docs)
 
-A mod that players install into any Unity game to play it in their language — the game doesn't need to support it, and the developer doesn't need to do anything. Use translations shared by the community, or translate live with your own AI: a free local server (Ollama, LM Studio — Vulkan covers NVIDIA, AMD and Intel GPUs) if your machine can run the game and the model together, or any OpenAI-compatible online provider (Groq, Gemini, OpenAI, OpenRouter…), Google Translate or DeepL with your own key. Fully offline with a local AI: no API key, no internet, no cost. Supports all writing systems and any language direction.
+A mod that players install into any Unity game to play it in their language — the game doesn't need to support it, and the developer doesn't need to do anything. It works in two ways: **while you play**, the mod translates each text as the game displays it; **before you play**, [UGT Manager](https://github.com/djethino/unitygametranslator-manager) prepares the translation from the game's files (Smart, in beta). Use translations shared by the community, or translate with your own AI: a free local server (Ollama, LM Studio — Vulkan covers NVIDIA, AMD and Intel GPUs) if your machine can run the game and the model together, or any OpenAI-compatible online provider (Groq, Gemini, OpenAI, OpenRouter…), Google Translate or DeepL with your own key. Fully offline with a local AI: no API key, no internet, no cost. Supports all writing systems and any language direction.
 
 <p align="center">
   <img src="docs/screenshots/one-window.webp" alt="The mod's window in a game: the bar of sections on the left, Translation Tools open on its Tools tab" width="720">
@@ -21,7 +21,7 @@ A mod that players install into any Unity game to play it in their language — 
 
 ### Translation Engine
 - **Runtime translation** — text is translated as you encounter it in-game
-- **Or prepared before you play** — [UGT Manager](https://github.com/djethino/unitygametranslator-manager)'s Smart reads the game's files and prepares a whole translation with an AI model, or improves one that exists (one word per name, linked sentences, lines with a slot); the mod reads the result like any translation
+- **Or prepared before you play (beta)** — [UGT Manager](https://github.com/djethino/unitygametranslator-manager)'s Smart reads the game's files and prepares a whole translation with an AI model, or improves one that exists (one word per name, linked sentences, lines with a slot); the mod shows the result like any translation. It needs the [beta version](https://github.com/djethino/unitygametranslator-manager#beta-version) of both UGT Manager and this mod
 - **New lines stay linked** — a line translated in game is linked to the names the file already knows, so it shows the word chosen for each
 - **Multiple backends** — community downloads only, free local AI, or online services with your own key (OpenAI-compatible providers, Google Translate, DeepL)
 - **Instant cache hits** — cached translations apply synchronously with zero latency
@@ -148,7 +148,7 @@ The full set of measures, and who sees each, is published at `/docs`.
   <img src="docs/screenshots/mod-options-translation.webp" alt="Mod Options, Translation tab: a local AI server, its model and the game context" width="640">
 </p>
 
-> **Note:** Only text displayed during gameplay is translated. Play through the game to build the translation cache.
+> **Note:** While you play, a text is translated when it is displayed: the translation grows as you go through the game. To have it ready before you play, prepare it with Smart in UGT Manager.
 
 ## Installation
 
@@ -158,10 +158,11 @@ Download it from the
 [UnityGameTranslator Manager releases](https://github.com/djethino/unitygametranslator-manager/releases/latest):
 the `.zip` for Windows (run `UnityGameTranslatorManager.exe`), the `.AppImage` for Linux, SteamOS
 and Bazzite (allow it to run as a program, then open it), the `.tar.gz` for macOS (`osx-arm64` for
-Apple Silicon, `osx-x64` for Intel). Pick your game in the list and press
+Apple Silicon, `osx-x64` for Intel), which is in the
+[beta version](https://github.com/djethino/unitygametranslator-manager#beta-version) for now. Pick your game in the list and press
 **Install**: the mod loader and the matching build of this mod are set up for you.
 It never replaces a mod loader that is already there, and it refuses games that ship an anti-cheat.
-It can also prepare a translation before you play, from the game's files (Smart), so the mod has
+It can also prepare a translation before you play, from the game's files (Smart, in beta), so the mod has
 less to translate while you play. A Smart pass with a local model can take hours; online AI
 services bill every request, and the cost is yours.
 

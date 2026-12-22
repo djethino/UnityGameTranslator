@@ -910,6 +910,8 @@ namespace UnityGameTranslator.Core
             // Destroyed: its properties would throw. Recognised, not caught.
             if (!IsUnityObjectAlive(component)) return null;
 
+            // What it holds, whatever a game reading it is given (GameReads).
+            GameReads.BeginOwnRead();
             try
             {
                 var type = component.GetType();
@@ -930,6 +932,7 @@ namespace UnityGameTranslator.Core
             }
             // The component's own code, reached by reflection: said.
             catch (Exception ex) { Faults.Say("TypeHelper.GetText", ex, component.GetType().Name); }
+            finally { GameReads.EndOwnRead(); }
 
             return null;
         }
@@ -942,7 +945,11 @@ namespace UnityGameTranslator.Core
         {
             // Destroyed: its properties would throw. Recognised, not caught.
             if (!IsUnityObjectAlive(component)) return true;
+            return GameReads.OwnWrite(component, () => WriteText(component, text));
+        }
 
+        private static bool WriteText(object component, string text)
+        {
             try
             {
                 var type = component.GetType();

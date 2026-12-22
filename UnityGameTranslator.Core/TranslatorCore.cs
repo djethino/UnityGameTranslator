@@ -609,6 +609,17 @@ namespace UnityGameTranslator.Core
         public static bool TypewritingDetection { get; set; } = true;
         /// <summary>Detect procedural text building (tooltips, item descriptions). Stored in translations.json.</summary>
         public static bool ConcatDetection { get; set; } = true;
+        /// <summary>
+        /// A game that reads its text back is given the original, the screen keeping the translation
+        /// (GameReads). Stored in translations.json.
+        /// </summary>
+        public static bool ReturnOriginalText { get; private set; }
+
+        internal static void SetReturnOriginalText(bool on)
+        {
+            ReturnOriginalText = on;
+            GameReads.Follow();
+        }
 
 
         // What this provider+model turned out to need, negotiated from refusals rather than guessed
@@ -1331,6 +1342,8 @@ namespace UnityGameTranslator.Core
                 settingsObj["typewriting_detection"] = false;
             if (!ConcatDetection)
                 settingsObj["concat_detection"] = false;
+            if (ReturnOriginalText)
+                settingsObj["return_original_text"] = true;
             // ⚠ No ui_font here any more. It described the MOD's interface, and it lived in the
             // GAME's file — published with it, and taken from whoever wrote that file. It is
             // written in modui-translate.json now (see SaveModUiCache), which is the file it
@@ -1438,6 +1451,7 @@ namespace UnityGameTranslator.Core
             DisableEventSystemOverride = settingsObj?["disable_eventsystem_override"]?.Value<bool>() ?? false;
             TypewritingDetection = settingsObj?["typewriting_detection"]?.Value<bool>() ?? true;
             ConcatDetection = settingsObj?["concat_detection"]?.Value<bool>() ?? true;
+            SetReturnOriginalText(settingsObj?["return_original_text"]?.Value<bool>() ?? false);
             // ⚠ ui_font is deliberately NOT read here: the mod's interface font comes from the
             // interface file or from config.json, never from a game translation. LoadCache lifts
             // one out of an old file exactly once, on its way to the right place.

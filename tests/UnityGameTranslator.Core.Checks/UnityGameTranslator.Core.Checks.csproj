@@ -57,6 +57,8 @@
       of two lengths, and the one guard that keeps a game counting on the shown text untouched.
     -->
     <Compile Include="../../UnityGameTranslator.Core/Engine/RevealScale.cs" />
+    <!-- What a game reading its text back is given. -->
+    <Compile Include="../../UnityGameTranslator.Core/Engine/GameTextPairs.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/GamePaths.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/KerningUnits.cs" />
     <Compile Include="../../UnityGameTranslator.Core/Engine/Oscillation.cs" />

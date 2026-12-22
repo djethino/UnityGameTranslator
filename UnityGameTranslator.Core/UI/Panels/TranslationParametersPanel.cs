@@ -46,6 +46,7 @@ namespace UnityGameTranslator.Core.UI.Panels
 
         // Behavior section
         private ToggleHandle _typewritingDetectionToggle;
+        private ToggleHandle _originalTextToggle;
         private ToggleHandle _concatDetectionToggle;
 
         // Exclusions section
@@ -229,6 +230,13 @@ namespace UnityGameTranslator.Core.UI.Panels
             _browserEditorStatus = _screen.Label("BrowserEditorStatus");
             _typewritingDetectionToggle = _screen.Toggle("TypewritingToggle");
             _concatDetectionToggle = _screen.Toggle("ConcatToggle");
+            _originalTextToggle = _screen.Toggle("OriginalTextToggle");
+            if (GameReads.Refusal != null)
+            {
+                _originalTextToggle.Enabled = false;
+                _screen.Label("OriginalTextHint").Show(GameReads.Refusal);
+                _helpZone.Describe(_originalTextToggle, GameReads.Refusal);
+            }
             FetchPackPieces();   // the Asset Packs card, under Detection — TranslationParametersPanel.Packs.cs
             FetchExportPieces(); // the Export card below it — TranslationParametersPanel.Export.cs
 
@@ -358,6 +366,7 @@ namespace UnityGameTranslator.Core.UI.Panels
             // What the config says, written into the boxes.
             _typewritingDetectionToggle.IsOn = TranslatorCore.TypewritingDetection;
             _concatDetectionToggle.IsOn = TranslatorCore.ConcatDetection;
+            _originalTextToggle.IsOn = TranslatorCore.ReturnOriginalText;
             _enableFontReplacementToggle.IsOn = TranslatorCore.Config.enable_font_replacement;
             _enableImageReplacementToggle.IsOn = TranslatorCore.Config.enable_image_replacement;
 
@@ -388,7 +397,8 @@ namespace UnityGameTranslator.Core.UI.Panels
                 case "textEditor": return OnStartTextEditorClicked;
                 case "browserEditor": return OnBrowserEditorClicked;
                 case "typewritingChanged":
-                case "concatChanged": return UpdateApplyButtonText;
+                case "concatChanged":
+                case "originalTextChanged": return UpdateApplyButtonText;
                 case "addPackPath": return OnAddPackPathClicked;
                 case "clearPacks": return ForgetPacks;
                 case "openPacksFolder": return OnOpenPacksFolderClicked;
@@ -463,6 +473,7 @@ namespace UnityGameTranslator.Core.UI.Panels
         {
             Pending.Track(_typewritingDetectionToggle, () => _typewritingDetectionToggle.IsOn != TranslatorCore.TypewritingDetection);
             Pending.Track(_concatDetectionToggle, () => _concatDetectionToggle.IsOn != TranslatorCore.ConcatDetection);
+            Pending.Track(_originalTextToggle, () => _originalTextToggle.IsOn != TranslatorCore.ReturnOriginalText);
             Pending.Track(_enableFontReplacementToggle, () => _enableFontReplacementToggle.IsOn != TranslatorCore.Config.enable_font_replacement);
             Pending.Track(_enableImageReplacementToggle, () => _enableImageReplacementToggle.IsOn != TranslatorCore.Config.enable_image_replacement);
             Pending.Track(_fontAtlasSizeDropdown?.Handle, () => _pendingAtlasSize != TranslatorCore.Config.max_font_atlas_size);
@@ -3547,6 +3558,8 @@ namespace UnityGameTranslator.Core.UI.Panels
                     TranslatorCore.TypewritingDetection = _typewritingDetectionToggle.IsOn;
                 if (_concatDetectionToggle != null)
                     TranslatorCore.ConcatDetection = _concatDetectionToggle.IsOn;
+                if (_originalTextToggle != null)
+                    TranslatorCore.SetReturnOriginalText(_originalTextToggle.IsOn);
 
                 // Apply debug toggles — only act when the value actually changed, to avoid
                 // unnecessarily restoring/applying when the user didn't touch these.

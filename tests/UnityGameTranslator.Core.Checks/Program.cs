@@ -272,6 +272,7 @@ namespace UnityGameTranslator.Core.Checks
             Section("One round of the sweep", ScanRoundChecks.Run);
             Section("A replaced font's shadow and outline, drawn like the game's", DrawnWidthsChecks.Run);
             Section("A typewriter reveal carried over to the translation", RevealScaleChecks.Run);
+            Section("A game reading its own text back", GameTextPairsChecks.Run);
             Section("The game's folder and its data, macOS bundles included", GamePathsChecks.Run);
             Section("A window trembling between two layouts", OscillationChecks.Run);
             Section("The content hash kept until the content changes", KeptHashChecks.Run);

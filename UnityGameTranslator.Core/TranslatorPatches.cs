@@ -628,6 +628,9 @@ namespace UnityGameTranslator.Core
             if (hooked < patchCount)
                 TranslatorCore.LogWarning($"[Patches] {patchCount - hooked} of {patchCount} hooks could not be placed (named above); the rest are in place");
 
+            // Kept for the game that needs its own text back (GameReads): placed when it is asked for.
+            Group("original text for the game", () => GameReads.Ready(patcher));
+
             return hooked;
         }
 
@@ -3358,7 +3361,9 @@ namespace UnityGameTranslator.Core
             NoteShown(__instance, componentType, textValue);
             Perf.Stop(Perf.SetterNote, tNote);
             int presented = TextShaping.RtlPresenter.PresentCount;
+            string game = textValue;
             ProcessTextPatchPrefixBody(__instance, ref textValue, componentType);
+            GameReads.NoteGameWrite(__instance, game, textValue);
             long tRelease = Perf.Start();
             if (!BypassTextPrefix) TextShaping.RtlPresenter.ReleaseIfNotPresented(__instance, textValue, presented);
             Perf.Stop(Perf.SetterRelease, tRelease);
